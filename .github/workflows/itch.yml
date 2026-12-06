@@ -34,6 +34,6 @@ jobs:
           for i in $(seq 1 36); do
             out=$(butler status stevencasteel/star-castle:html5 2>&1)
             echo "$out"
-            if echo "$out" | grep -qiE 'processing|queued|started|waiting'; then sleep 10; else break; fi
+            if echo "$out" | grep -qE '•|processing|queued|started|waiting'; then sleep 10; else break; fi
           done
           if echo "$out" | grep -qiE 'failed|error'; then echo "::error::itch.io failed to process the build"; exit 1; fi
