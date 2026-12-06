@@ -17,7 +17,7 @@ export interface Shot {
   id: number; x: number; y: number; previousX: number; previousY: number;
   vx: number; vy: number; angle: number;
 }
-export interface Segment { hp: number; destroyedAt: number; }
+export interface Segment { hp: number; destroyedAt: number; lastHit: number; }
 export interface Ring {
   radius: number; angle: number; previousAngle: number; speed: number; baseSpeed: number;
   segments: Segment[]; rebuild: 'solid' | 'warning' | 'pending'; warning: number; pendingTime: number;
@@ -33,6 +33,8 @@ export type GameEvent =
   | { type: 'zap'; x: number; y: number }
   | { type: 'discharge'; ring: number; x: number; y: number }
   | { type: 'game-over'; round: number }
+  | { type: 'reverse-warning' | 'reverse' }
+  | { type: 'segment-heal'; ring: number; sector: number }
   | { type: 'life-gain'; index: number }
   | { type: 'round-start'; round: number }
   | { type: 'cannon-charge' }
@@ -71,6 +73,9 @@ export class Game {
   private bufferedFire = -1;
   private nextShot = 0;
   private coreHit = false;
+  /** Time until the next critical-phase ring reversal; warning fires first. */
+  reverseTimer: number = CONFIG.castle.reverseInterval;
+  reverseWarned = false;
 
   get playable(): boolean { return this.state === 'playing'; }
   get castleAlive(): boolean { return this.state !== 'castle-destroyed'; }
@@ -86,11 +91,12 @@ export class Game {
       const angle = CONFIG.castle.offsets[index] ?? 0;
       const speed = parameters.ringSpeeds[index] ?? 0;
       return { radius, angle, previousAngle: angle, speed, baseSpeed: speed,
-        segments: Array.from({ length: CONFIG.castle.sectors }, () => ({ hp: CONFIG.castle.segmentHealth, destroyedAt: Infinity })),
+        segments: Array.from({ length: CONFIG.castle.sectors }, () => ({ hp: CONFIG.castle.segmentHealth, destroyedAt: Infinity, lastHit: 0 })),
         rebuild: 'solid', warning: 0, pendingTime: 0 };
     });
     this.coreHealth = CONFIG.castle.coreHealth;
-    this.threats.castle(this.rings, this.round === 1, parameters.sparkSpeed);
+    this.reverseTimer = CONFIG.castle.reverseInterval; this.reverseWarned = false;
+    this.threats.castle(this.rings, this.round === 1, parameters.sparkSpeed, parameters.sparks);
   }
   reset(): void {
     this.lives = CONFIG.lives.initial; this.round = 1; this.clears = 0; this.time = 0;
@@ -139,7 +145,9 @@ export class Game {
       this.updateRebuilds(dt);
       if (!died) this.threats.finishSparks(dt, this.rings, this.ship, this.playable, this.events);
       this.threats.finishOrbs(this.events);
-      if (this.playable) this.threats.advanceCannon(dt, this.rings, this.ship, this.events);
+      if (this.playable) this.threats.advanceCannon(dt, this.rings, this.ship, this.events, Math.min(reactorPhase(this.coreHealth), this.round - 1));
+      this.updateReversal(dt);
+      this.updateHealing();
     }
   }
 
@@ -406,7 +414,7 @@ export class Game {
       return;
     }
     const segment = ring.segments[hit.sector]; if (!segment || segment.hp === 0) return;
-    segment.hp--;
+    segment.hp--; segment.lastHit = this.time;
     if (segment.hp === 0) segment.destroyedAt = hit.time;
     this.events.push({ type: segment.hp === 0 ? 'segment-break' : 'shield-hit', ring: hit.ring, sector: hit.sector,
       x: hit.point.x, y: hit.point.y, nx: hit.normal.x, ny: hit.normal.y, vx, vy,
@@ -472,6 +480,25 @@ export class Game {
     });
   }
 
+  private updateReversal(dt: number): void {
+    if (!this.playable || this.round < CONFIG.castle.reverseFromRound || reactorPhase(this.coreHealth) < 2) return;
+    this.reverseTimer -= dt;
+    if (!this.reverseWarned && this.reverseTimer <= CONFIG.castle.reverseWarning) {
+      this.reverseWarned = true; this.events.push({ type: 'reverse-warning' });
+    }
+    if (this.reverseTimer > 0) return;
+    for (const ring of this.rings) { ring.speed = -ring.speed; ring.baseSpeed = -ring.baseSpeed; }
+    this.reverseTimer = CONFIG.castle.reverseInterval; this.reverseWarned = false;
+    this.events.push({ type: 'reverse' });
+  }
+  private updateHealing(): void {
+    if (this.round < CONFIG.castle.healFromRound) return;
+    this.rings.forEach((ring, index) => ring.segments.forEach((segment, sector) => {
+      if (segment.hp !== 1 || this.time - segment.lastHit < CONFIG.castle.healDelay) return;
+      segment.hp = CONFIG.castle.segmentHealth;
+      this.events.push({ type: 'segment-heal', ring: index, sector });
+    }));
+  }
   private discharge(ring: number): void {
     const ship = this.ship;
     const dx = ship.x - CONFIG.castle.x; const dy = ship.y - CONFIG.castle.y;

@@ -3,6 +3,7 @@ import type { Action } from './config';
 import { angleDelta, wrappedDelta } from './math';
 import { sparkAt } from './threats';
 import { reactorPhase, thrustAuthority } from './game';
+import { WarpGrid } from './grid';
 import type { Game, GameEvent } from './game';
 import type { Input } from './input';
 import { ringBounds, ringAngle, SECTOR_ANGLE } from './geometry';
@@ -65,6 +66,16 @@ export class Renderer {
   private bloom: HTMLCanvasElement | undefined;
   private bloomContext: CanvasRenderingContext2D | null = null;
   private readonly twinkles: Star[] = [];
+  private readonly grid = new WarpGrid();
+  private trail: { x: number; y: number }[] = [];
+  private kickX = 0;
+  private kickY = 0;
+  private zoom = 0;
+  private coreSquash = 0;
+  private shownHealth: number = CONFIG.castle.coreHealth;
+  private chipDelay = 0;
+  private reverseAccent = 0;
+  private reverseFlip = 0;
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {
     const random = mulberry(7);
@@ -105,8 +116,19 @@ export class Renderer {
     this.shakes.push({ age: 0, duration, strength, phase: Math.random() * TAU });
   }
 
-  consume(events: readonly GameEvent[]): void {
+  consume(events: readonly GameEvent[], game?: Game): void {
+    const g = this.grid;
     for (const event of events) {
+      // Every meaningful impact ripples the warp grid.
+      if (event.type === 'shield-hit') g.impulse(event.x, event.y, 60, 70);
+      else if (event.type === 'segment-break') g.impulse(event.x, event.y, 140, 110);
+      else if (event.type === 'core-hit') g.impulse(event.x, event.y, event.counter ? 420 : 200, event.counter ? 260 : 150);
+      else if (event.type === 'spark-kill') g.impulse(event.x, event.y, 120, 90);
+      else if (event.type === 'cannon-fire') g.impulse(event.x, event.y, 90, 90);
+      else if (event.type === 'death') g.impulse(event.x, event.y, 380, 220);
+      else if (event.type === 'zap' || event.type === 'discharge') g.impulse(event.x, event.y, 110, 90);
+      else if (event.type === 'castle-kill') g.impulse(CONFIG.castle.x, CONFIG.castle.y, 900, 520);
+      else if (event.type === 'phase') g.impulse(CONFIG.castle.x, CONFIG.castle.y, -260, 300);
       if (event.type === 'reset') {
         this.particles.length = 0; this.pulses.length = 0;
         this.plume = 0; this.thrustAge = 0; this.emission = 0;
@@ -118,9 +140,13 @@ export class Renderer {
         this.shakes.length = 0; this.keys.clear(); this.muteAccent = 0;
         this.rebuildAccents.fill(0); this.dischargeAccents.fill(0);
         this.floats.length = 0; this.flash = 0; this.bloomBoost = 0; this.phaseAccent = 0;
+        this.trail.length = 0; this.kickX = 0; this.kickY = 0; this.zoom = 0; this.coreSquash = 0;
+        this.shownHealth = CONFIG.castle.coreHealth; this.chipDelay = 0; this.reverseAccent = 0; this.reverseFlip = 0;
         this.showBanner('ROUND 01', this.best > 1 ? `BEST ${String(this.best).padStart(2, '0')}` : 'BREAK A PATH TO THE CORE', PALETTE.text);
       } else if (event.type === 'fire') {
         this.weapon = CONFIG.feedback.weaponRecovery;
+        // Tiny camera recoil opposite the shot.
+        this.kickX -= Math.cos(event.angle) * 1.2; this.kickY -= Math.sin(event.angle) * 1.2;
         this.pulse(event.x, event.y, CONFIG.feedback.muzzleDuration, CONFIG.feedback.muzzleStart, CONFIG.feedback.muzzleEnd, PALETTE.playerAccent);
         this.triedFire = true;
       } else if (event.type === 'zap') {
@@ -128,10 +154,17 @@ export class Renderer {
         this.pulse(event.x, event.y, CONFIG.feedback.zapFlash, 8, 0, PALETTE.warning);
       } else if (event.type === 'core-hit') {
         this.coreAccent = CONFIG.feedback.coreHit;
+        this.coreSquash = 1; this.chipDelay = 0.35;
         this.pulse(event.x, event.y, CONFIG.feedback.coreHit, 6, 0, PALETTE.player);
+        this.floats.push({ text: `-${event.damage}`, x: event.x + (Math.random() - 0.5) * 16, y: event.y - 8, color: event.counter ? PALETTE.warning : PALETTE.player, age: 0, lifetime: 0.6 });
+        for (let i = 0; i < 10; i++) {
+          const angle = Math.atan2(event.y - CONFIG.castle.y, event.x - CONFIG.castle.x) + (Math.random() - 0.5) * 1.6;
+          const speed = 80 + Math.random() * 140;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.3 + Math.random() * 0.2, color: Math.random() < 0.5 ? PALETTE.warning : PALETTE.hostile, size: 3, angle, spin: 0 });
+        }
         this.screenFlash(PALETTE.player, 0.05, 0.3);
         if (event.counter) {
-          this.floats.push({ text: `COUNTER ×${event.damage}`, x: CONFIG.castle.x, y: CONFIG.castle.y - CONFIG.castle.ringRadii[0] - 26, color: PALETTE.warning, age: 0, lifetime: CONFIG.feedback.counter });
+          this.floats.push({ text: `COUNTER ×${event.damage}`, x: CONFIG.castle.x, y: CONFIG.castle.y + CONFIG.castle.ringRadii[0] + 44, color: PALETTE.warning, age: 0, lifetime: CONFIG.feedback.counter });
           this.pulse(CONFIG.castle.x, CONFIG.castle.y, 0.4, CONFIG.castle.coreRadius, 70, PALETTE.warning, true);
           this.screenFlash(PALETTE.warning, 0.12, 0.8);
           this.shake(2, 0.15);
@@ -141,6 +174,19 @@ export class Renderer {
         this.showBanner(PHASE_NAMES[event.phase] ?? '', event.phase === 2 ? 'SHIELDS AT FULL SPIN' : 'SHIELDS ACCELERATING', PALETTE.hostile, 1.3);
         this.pulse(CONFIG.castle.x, CONFIG.castle.y, 0.6, CONFIG.castle.coreRadius, 160, PALETTE.hostile, true);
         this.shake(2.5, 0.25);
+      } else if (event.type === 'reverse-warning') {
+        this.reverseAccent = CONFIG.castle.reverseWarning;
+      } else if (event.type === 'reverse') {
+        this.reverseAccent = 0; this.reverseFlip = 0.35;
+        this.pulse(CONFIG.castle.x, CONFIG.castle.y, 0.4, CONFIG.castle.ringRadii[2]!, CONFIG.castle.ringRadii[0]! + 20, PALETTE.hostile, true);
+        this.shake(2, 0.2);
+      } else if (event.type === 'segment-heal' && game) {
+        const ring = game.rings[event.ring];
+        if (ring) {
+          const angle = ring.angle + (event.sector + 0.5) * SECTOR_ANGLE;
+          const x = CONFIG.castle.x + Math.cos(angle) * ring.radius; const y = CONFIG.castle.y + Math.sin(angle) * ring.radius;
+          this.pulse(x, y, 0.35, 14, 3, RING_COLORS[event.ring] ?? PALETTE.shieldOuter);
+        }
       } else if (event.type === 'discharge') {
         this.dischargeAccents[event.ring] = CONFIG.feedback.discharge;
         this.pulse(event.x, event.y, 0.3, 4, 26, PALETTE.warning);
@@ -180,7 +226,7 @@ export class Renderer {
         }
       } else if (event.type === 'death') {
         this.particles.splice(0, Math.max(0, this.particles.length + CONFIG.feedback.deathFragments - CONFIG.limits.particles));
-        this.shipDestroyed = true; this.weapon = 0;
+        this.shipDestroyed = true; this.weapon = 0; this.trail.length = 0;
         this.shake(CONFIG.feedback.deathShake, CONFIG.feedback.deathShakeTime);
         this.screenFlash(PALETTE.hostile, 0.12, 0.6);
         this.pulse(event.x, event.y, 0.4, 6, 46, PALETTE.player);
@@ -216,6 +262,11 @@ export class Renderer {
         this.pulse(CONFIG.castle.x, CONFIG.castle.y, CONFIG.feedback.waveLifetime, CONFIG.castle.coreRadius, CONFIG.feedback.waveRadius, PALETTE.warning, true);
         this.pulse(CONFIG.castle.x, CONFIG.castle.y, CONFIG.feedback.waveLifetime * 1.6, CONFIG.castle.coreRadius, CONFIG.feedback.waveRadius * 1.9, PALETTE.hostile, true);
         this.screenFlash(PALETTE.warning, 0.22, 1.2);
+        this.zoom = 1;
+        for (let i = 0; i < 40; i++) {
+          const angle = Math.random() * TAU; const speed = 60 + Math.random() * 260;
+          this.particle({ x: CONFIG.castle.x, y: CONFIG.castle.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: -Math.random() * 0.1, lifetime: 0.5 + Math.random() * 0.6, color: Math.random() < 0.6 ? PALETTE.warning : PALETTE.player, size: 2 + Math.random() * 4, angle, spin: 0 });
+        }
         this.showBanner('CASTLE DESTROYED', 'NEXT FORTRESS INBOUND', PALETTE.warning, CONFIG.transitions.castle);
         event.arcs.forEach((arc, index) => {
           const color = RING_COLORS[arc.ring] ?? PALETTE.shieldOuter;
@@ -236,7 +287,7 @@ export class Renderer {
       } else if (event.type === 'life-gain') {
         this.earnedLife = event.index; this.lifeGain = CONFIG.feedback.lifeGain;
       } else if (event.type === 'round-start') {
-        this.coreAccent = 0; this.phaseAccent = 0;
+        this.coreAccent = 0; this.phaseAccent = 0; this.shownHealth = CONFIG.castle.coreHealth; this.reverseAccent = 0;
         this.roundAccent = CONFIG.feedback.roundAccent;
         this.recordBest(event.round);
         this.showBanner(`ROUND ${String(event.round).padStart(2, '0')}`, event.round % CONFIG.lives.clearInterval === 0 ? 'CLEAR THIS ONE FOR AN EXTRA LIFE' : 'FORTRESS ONLINE', PALETTE.text);
@@ -268,6 +319,26 @@ export class Renderer {
     this.lifeLoss = Math.max(0, this.lifeLoss - dt);
     this.cannonRecoil = Math.max(0, this.cannonRecoil - dt);
     this.flash = Math.max(0, this.flash - dt);
+    this.grid.setWell(game.castleAlive ? 1 + reactorPhase(game.coreHealth) * 0.45 : 0.2);
+    this.grid.update(reducedMotion ? dt * 0.5 : dt, this.presentationTime);
+    const kickDecay = Math.exp(-dt * 18); this.kickX *= kickDecay; this.kickY *= kickDecay;
+    this.zoom = Math.max(0, this.zoom - dt / 0.6);
+    this.coreSquash = Math.max(0, this.coreSquash - dt / 0.22);
+    this.reverseAccent = Math.max(0, this.reverseAccent - dt);
+    this.reverseFlip = Math.max(0, this.reverseFlip - dt);
+    this.chipDelay = Math.max(0, this.chipDelay - dt);
+    if (this.chipDelay === 0) this.shownHealth = Math.max(game.coreHealth, this.shownHealth - dt * 6);
+    if (game.coreHealth > this.shownHealth) this.shownHealth = game.coreHealth;
+    // Ship ribbon trail sampled in presentation time; broken on wrap jumps.
+    if (game.playable && !this.shipDestroyed) {
+      const last = this.trail[this.trail.length - 1];
+      if (last && Math.hypot(game.ship.x - last.x, game.ship.y - last.y) > 120) this.trail.length = 0;
+      this.trail.push({ x: game.ship.x, y: game.ship.y });
+      if (this.trail.length > CONFIG.feedback.trail) this.trail.shift();
+      // The ship's wake gently disturbs the grid when moving fast.
+      const speed = Math.hypot(game.ship.vx, game.ship.vy);
+      if (speed > 120 && !reducedMotion) this.grid.impulse(game.ship.x, game.ship.y, speed * 0.02, 50);
+    } else if (this.trail.length > 0) this.trail.shift();
     this.bloomBoost = Math.max(0, this.bloomBoost - dt * 2.5);
     this.phaseAccent = Math.max(0, this.phaseAccent - dt);
     for (let i = 0; i < this.dischargeAccents.length; i++) this.dischargeAccents[i] = Math.max(0, (this.dischargeAccents[i] ?? 0) - dt);
@@ -359,7 +430,14 @@ export class Renderer {
       }
       const scale = Math.min(1, CONFIG.feedback.shakeCap / (Math.hypot(sx, sy) || 1));
       c.translate(sx * scale, sy * scale);
+      // Recoil kick and a brief zoom punch toward the fortress on a kill.
+      c.translate(this.kickX, this.kickY);
+      if (this.zoom > 0) {
+        const z = 1 + 0.045 * Math.sin(Math.PI * (1 - this.zoom)) * this.zoom;
+        c.translate(CONFIG.castle.x, CONFIG.castle.y); c.scale(z, z); c.translate(-CONFIG.castle.x, -CONFIG.castle.y);
+      }
     }
+    this.grid.draw(c, '#4A62A8', game.castleAlive && reactorPhase(game.coreHealth) === 2 ? 0.2 : 0.13);
     this.castle(game, alpha);
     this.effects(reducedMotion);
     this.threats(game, alpha, reducedMotion);
@@ -377,6 +455,7 @@ export class Renderer {
       c.fillStyle = PALETTE.playerShot;
       c.beginPath(); c.arc(x, y, CONFIG.bullet.radius, 0, TAU); c.fill();
     }
+    this.shipTrail();
     const ship = game.ship;
     const shipAlpha = game.playable ? alpha : 1;
     const x = ship.previous.x + wrappedDelta(ship.previous.x, ship.x, CONFIG.arena.width) * shipAlpha;
@@ -394,6 +473,7 @@ export class Renderer {
     this.floatTexts();
     c.restore();
     this.bloomPass();
+    this.danger(game, reducedMotion);
     if (this.flash > 0) {
       c.save(); c.globalCompositeOperation = 'lighter';
       c.globalAlpha = this.flashStrength * Math.pow(this.flash / CONFIG.feedback.flash, 2) * (reducedMotion ? 0.4 : 1);
@@ -575,11 +655,15 @@ export class Renderer {
         }
       }
     });
+    if (!reconstructing) this.ringEnergy(game, alpha);
     c.globalAlpha = visibility;
     // Reactor heart: a hot gradient that beats faster with each phase. In the
     // critical phase, vents spin around the core.
     const phase = reconstructing ? 0 : reactorPhase(game.coreHealth);
     const beat = 0.5 + 0.5 * Math.sin(this.presentationTime * (3 + phase * 3.5));
+    // Hits squash the reactor; it springs back with a small overshoot.
+    const squash = this.coreSquash > 0 ? 1 + 0.22 * Math.sin(this.coreSquash * Math.PI * 2.5) * this.coreSquash : 1;
+    c.save(); c.scale(squash, 2 - squash);
     const heart = c.createRadialGradient(0, 0, 0, 0, 0, CONFIG.castle.coreRadius);
     heart.addColorStop(0, phase === 2 ? '#FFF1D6' : '#FFD9A8');
     heart.addColorStop(0.35 + beat * 0.15, phase === 0 ? 'rgba(255, 120, 79, 0.55)' : 'rgba(255, 90, 60, 0.7)');
@@ -625,6 +709,7 @@ export class Renderer {
       c.globalAlpha = Math.pow(this.coreAccent / CONFIG.feedback.coreHit, 3);
       c.beginPath(); c.arc(0, 0, CONFIG.castle.coreRadius, 0, TAU); this.stroke(PALETTE.player, 2, false);
     }
+    c.restore();
     c.globalAlpha = visibility;
     const cannon = game.threats.cannon;
     const cannonAngle = cannon.mode === 'locked' ? cannon.angle : cannon.previousAngle + angleDelta(cannon.previousAngle, cannon.angle) * alpha;
@@ -712,6 +797,24 @@ export class Renderer {
     c.save(); c.translate(CONFIG.castle.x, CONFIG.castle.y); c.rotate(cannon.angle);
     const muzzle = CONFIG.castle.barrelLength;
     const spacing = 13 - progress * 7;
+    // Laser sight: faint while tracking the charge, hard and pulsing once
+    // locked. Spread attacks show all three prongs.
+    const locked = cannon.mode === 'locked';
+    const prongs = cannon.pattern === 2 ? [0, -CONFIG.cannon.spreadAngle, CONFIG.cannon.spreadAngle] : [0];
+    for (const prong of prongs) {
+      c.save(); c.rotate(prong);
+      const sight = c.createLinearGradient(muzzle, 0, 900, 0);
+      sight.addColorStop(0, `rgba(255, 120, 79, ${locked ? 0.75 : 0.15 + progress * 0.25})`); sight.addColorStop(1, 'rgba(255, 120, 79, 0)');
+      c.strokeStyle = sight; c.lineWidth = locked ? 1.5 + Math.sin(this.presentationTime * 40) * 0.5 : 1;
+      if (!locked) c.setLineDash([6, 8]);
+      c.beginPath(); c.moveTo(muzzle + 4, 0); c.lineTo(900, 0); c.stroke(); c.setLineDash([]);
+      c.restore();
+    }
+    if (cannon.pattern === 1) {
+      // Burst: a second, smaller chevron promises a follow-up shot.
+      c.beginPath(); c.moveTo(muzzle + 13, -3); c.lineTo(muzzle + 16, 0); c.lineTo(muzzle + 13, 3);
+      this.stroke(PALETTE.hostile, 1.5, false);
+    }
     c.beginPath();
     for (const side of [-1, 1]) {
       c.moveTo(muzzle - 5, side * spacing); c.lineTo(muzzle + 3, side * spacing); c.lineTo(muzzle + 3, side * (spacing - 3));
@@ -724,6 +827,71 @@ export class Renderer {
       this.stroke(PALETTE.warning, 2, false);
     }
     c.restore();
+  }
+
+  // Energy bands travel along each ring in its spin direction; before a
+  // reversal, chevrons flash showing the incoming direction.
+  private ringEnergy(game: Game, alpha: number): void {
+    const c = this.ctx;
+    c.save(); c.globalCompositeOperation = 'lighter';
+    game.rings.forEach((ring, index) => {
+      const color = RING_COLORS[index] ?? PALETTE.shieldOuter;
+      const base = ringAngle(ring, alpha);
+      const head = this.presentationTime * Math.sign(ring.speed || 1) * (1.1 + index * 0.25) + index * 2.1;
+      for (let band = 0; band < 2; band++) {
+        const start = head + band * Math.PI;
+        for (let step = 0; step < 10; step++) {
+          const theta = start - Math.sign(ring.speed || 1) * step * 0.05;
+          const sector = Math.floor(((theta - base) % TAU + TAU) % TAU / SECTOR_ANGLE);
+          if ((ring.segments[sector]?.hp ?? 0) === 0) continue;
+          c.globalAlpha = 0.5 * (1 - step / 10);
+          c.beginPath(); c.arc(0, 0, ring.radius, theta - 0.03, theta + 0.03);
+          c.strokeStyle = color; c.lineWidth = 3; c.stroke();
+        }
+      }
+      if (this.reverseAccent > 0) {
+        const blink = Math.sin(this.presentationTime * 30) > 0 ? 1 : 0.35;
+        c.globalAlpha = blink * 0.9;
+        const direction = -Math.sign(ring.speed || 1);
+        for (let i = 0; i < 6; i++) {
+          const theta = base + i * TAU / 6 + SECTOR_ANGLE / 2;
+          const r = ring.radius + CONFIG.castle.thickness + 4;
+          c.save(); c.rotate(theta); c.translate(r, 0); c.rotate(direction > 0 ? Math.PI / 2 : -Math.PI / 2);
+          c.beginPath(); c.moveTo(-4, -3); c.lineTo(0, 2); c.lineTo(4, -3);
+          c.strokeStyle = PALETTE.hostile; c.lineWidth = 2; c.stroke(); c.restore();
+        }
+      }
+    });
+    c.restore();
+  }
+
+  private shipTrail(): void {
+    const trail = this.trail; if (trail.length < 2) return;
+    const c = this.ctx;
+    c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    for (let i = 1; i < trail.length; i++) {
+      const a = trail[i - 1]!; const b = trail[i]!;
+      const t = i / trail.length;
+      c.globalAlpha = 0.35 * t * t; c.lineWidth = 1 + 3 * t;
+      c.strokeStyle = PALETTE.playerAccent;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+    }
+    c.restore();
+  }
+
+  // Red edge pulse while the cannon is locked on: the most lethal moment reads
+  // in peripheral vision. Reversal warnings tint the edges too.
+  private danger(game: Game, reducedMotion: boolean): void {
+    const cannon = game.threats.cannon;
+    const locked = game.castleAlive && game.playable && cannon.mode === 'locked';
+    const amount = locked ? 0.28 : this.reverseAccent > 0 ? 0.16 : 0;
+    if (amount === 0) return;
+    const c = this.ctx;
+    const pulse = reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(this.presentationTime * 24);
+    const W = CONFIG.arena.width; const H = CONFIG.arena.height; const top = CONFIG.arena.hud;
+    const edge = c.createRadialGradient(W / 2, top + H / 2, H * 0.42, W / 2, top + H / 2, H * 0.8);
+    edge.addColorStop(0, 'rgba(255, 70, 50, 0)'); edge.addColorStop(1, `rgba(255, 70, 50, ${amount * pulse})`);
+    c.save(); c.fillStyle = edge; c.fillRect(0, top, W, H); c.restore();
   }
 
   private rebuildWarnings(game: Game): void {
@@ -888,6 +1056,7 @@ export class Renderer {
     for (let cell = 0; cell < CONFIG.castle.coreHealth; cell++) {
       c.beginPath(); c.rect(72 + cell * 18, 18, 13, 14);
       if (cell < game.coreHealth) { c.fillStyle = PALETTE.hostile; c.fill(); }
+      else if (cell < Math.ceil(this.shownHealth)) { c.save(); c.globalAlpha = Math.min(1, this.shownHealth - cell); c.fillStyle = PALETTE.player; c.fill(); c.restore(); }
       else this.stroke(PALETTE.textMuted, 1.5, false);
     }
     this.accentedText(`${game.coreHealth}/${CONFIG.castle.coreHealth}`, 228, 31, Math.pow(this.coreAccent / CONFIG.feedback.coreHit, 3));

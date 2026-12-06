@@ -25,3 +25,15 @@ jobs:
         env:
           BUTLER_API_KEY: ${{ secrets.ITCH_API_KEY }}
         run: butler push dist stevencasteel/star-castle:html5 --userversion "github-${GITHUB_SHA::7}"
+      - name: Wait for itch.io to process the build
+        env:
+          BUTLER_API_KEY: ${{ secrets.ITCH_API_KEY }}
+        run: |
+          # butler push only uploads; itch then processes the build before the
+          # browser version updates. Surface that result instead of assuming it.
+          for i in $(seq 1 36); do
+            out=$(butler status stevencasteel/star-castle:html5 2>&1)
+            echo "$out"
+            if echo "$out" | grep -qiE 'processing|queued|started|waiting'; then sleep 10; else break; fi
+          done
+          if echo "$out" | grep -qiE 'failed|error'; then echo "::error::itch.io failed to process the build"; exit 1; fi

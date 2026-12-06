@@ -3,7 +3,7 @@ export const TAU = Math.PI * 2;
 
 // Logical distances are arena units; speeds are units/second and angles radians.
 export const CONFIG = {
-  tuningVersion: 3,
+  tuningVersion: 4,
   seed: 1980,
   arena: { width: 960, height: 720, hud: 48, compositionHeight: 816 },
   simulation: { step: 1 / 60, maxCatchUpTicks: 5, maxPresentationDelta: 0.05, timerEpsilon: 1e-9 },
@@ -31,11 +31,18 @@ export const CONFIG = {
     counterDamage: 2, phaseThresholds: [5, 2], phaseRingSpeed: [1, 1.15, 1.3],
     // A destroyed ring held pending this long discharges, pushing the ship out.
     pendingLimit: 2.2, pendingPush: 160,
+    // Later-round pressure: cracked segments regenerate if left alone, and in
+    // the critical phase all rings periodically reverse after a warning.
+    healFromRound: 3, healDelay: 6,
+    reverseFromRound: 2, reverseInterval: 5.5, reverseWarning: 0.9,
   },
   cannon: {
     turnSpeed: 100 * DEG, aimTolerance: 6 * DEG,
     charge: 0.45, lockedDuration: 0.20, recovery: 0.65, spawnInhibit: 1.4,
     orbSpeed: 240, orbRadius: 7,
+    // Attack patterns unlock with reactor phase (gated by round so round 1
+    // stays a gentle introduction): a two-shot burst, then a three-way spread.
+    burstGap: 0.16, spreadAngle: 13 * DEG,
   },
   spark: {
     length: 18, width: 14, radius: 6, acceleration: 150,
@@ -55,7 +62,7 @@ export const CONFIG = {
     { ringSpeeds: [15 * DEG, -20 * DEG, 25 * DEG], sparkSpeed: 145 },
     { ringSpeeds: [18 * DEG, -24 * DEG, 30 * DEG], sparkSpeed: 145 },
   ],
-  limits: { playerShots: 64, enemyShots: 16, sparks: 3, particles: 400, audioVoices: 16, maxDpr: 2 },
+  limits: { playerShots: 64, enemyShots: 24, sparks: 5, particles: 400, audioVoices: 16, maxDpr: 2 },
   feedback: {
     secondaryStroke: 1.5, silhouetteStroke: 2, emphasisStroke: 3,
     glowWidth: 6, glowOpacity: 0.16,
@@ -84,6 +91,7 @@ export const CONFIG = {
     deathStop: 0.05, castleStop: 0.07,
     particleOpacity: 0.6, reducedParticleOpacity: 0.3, reducedParticleTravel: 0.35,
     orbHaloStretch: 0.7, sparkTail: 11, brakePlume: 8, stars: 140, counterStop: 0.06,
+    slowmoCastle: 0.7, slowmoDeath: 0.9, slowmoScale: 0.25, trail: 22,
   },
   audio: {
     ramp: 0.008, attack: 0.004, tail: 0.01, pitchVariation: 0.02,
@@ -104,8 +112,17 @@ export const CONFIG = {
   },
 } as const;
 
-export function roundParameters(round: number): (typeof CONFIG.progression)[number] {
-  return CONFIG.progression[Math.min(CONFIG.progression.length - 1, Math.max(0, round - 1))] ?? CONFIG.progression[0];
+export interface RoundParameters { ringSpeeds: readonly number[]; sparkSpeed: number; sparks: number; }
+/** Authored rounds 1–5, then endless escalation toward a hard cap. */
+export function roundParameters(round: number): RoundParameters {
+  const base = CONFIG.progression[Math.min(CONFIG.progression.length - 1, Math.max(0, round - 1))] ?? CONFIG.progression[0];
+  const extra = Math.max(0, round - CONFIG.progression.length);
+  const scale = Math.min(1.45, 1 + extra * 0.06);
+  return {
+    ringSpeeds: base.ringSpeeds.map((speed) => speed * scale),
+    sparkSpeed: Math.min(185, base.sparkSpeed + extra * 6),
+    sparks: round >= 6 ? 5 : round >= 3 ? 4 : 3,
+  };
 }
 
 export const PALETTE = {

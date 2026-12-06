@@ -10,6 +10,30 @@ A compact procedural browser game: breach rotating shields, wear down the centra
 
 The cover is promotional artwork generated with AI; the gameplay screenshot above shows the procedural game. Artwork prompt and provenance: [`docs/COVER.md`](docs/COVER.md).
 
+## Build 0.8.0: challenge and juice
+
+Tuning version **4**. It builds on 0.7.0 below.
+
+**Challenge**
+
+- **Cannon attack patterns** unlock with reactor phase, gated by round so round 1 stays gentle. Strained: a two-shot burst down the same locked line, 0.16 s apart. Critical: a three-way spread at ±13°. Charge, lock and recovery times are unchanged, and the telegraph shows the pattern (an extra chevron for a burst, three laser sights for a spread).
+- **Ring reversal.** From round 2, the critical phase reverses all rings every 5.5 s. A 0.9 s warning comes first: flashing chevrons show the new direction, two rising sirens sound and the screen edges glow red.
+- **Shield regeneration.** From round 3, a cracked segment heals to full if it isn't hit for 6 s, so you have to commit to a breach.
+- **More sparks.** 3 in rounds 1–2, 4 in rounds 3–5, 5 from round 6.
+- **Endless escalation.** After round 5, ring speed rises 6% per round (up to ×1.45) and spark speed rises 6 units/s per round (up to 185).
+
+**Juice**
+
+- A spring-mass warp grid behind the arena. It sags into a gravity well around the reactor, deepening with each phase, and ripples outward from shots, breaks, core hits, deaths and the ship's wake.
+- An additive ribbon trail behind the ship.
+- Slow motion (×0.25, easing back over 0.7–0.9 s) on castle kills and game over.
+- A laser sight from the cannon: dashed while charging, solid and pulsing once locked. A red edge glow shows while the cannon is locked on.
+- Camera recoil on every shot and a zoom punch on castle kills.
+- The core squashes on each hit, with floating `-1`/`-2` damage numbers and ember bursts.
+- The HUD health bar shows lost health as white cells that drain away after a short delay.
+- Energy bands travel around each ring in its spin direction.
+- The deploy workflow now waits for itch.io to finish processing each build and fails if processing fails.
+
 ## Build 0.7.0: the overhaul
 
 Build **0.7.0**, tuning version **3**, gameplay seed **1980**. This revision fixes the bugs found in an external audit of 0.6.0, adds new mechanics that give the boss fight more depth, and upgrades the presentation. It has been compiled, run in a browser and checked with scripted simulation runs. It has **not yet had a full human playtest**.

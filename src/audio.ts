@@ -130,6 +130,13 @@ export class Synth {
         this.tone(115, 30, A.deathDuration, A.deathGain, 'sawtooth', 3, 0, panFor(event.x));
         this.noise(1500, 100, A.deathDuration, A.deathNoiseGain, 3, panFor(event.x));
       }
+      if (event.type === 'reverse-warning') {
+        // Two rising sirens: the shields are about to turn around.
+        this.tone(300, 700, 0.35, A.phaseGain * 0.7, 'square', 2);
+        this.tone(300, 700, 0.35, A.phaseGain * 0.7, 'square', 2, 0.45);
+      }
+      if (event.type === 'reverse') this.tone(700, 140, 0.3, A.phaseGain, 'sawtooth', 2);
+      if (event.type === 'segment-heal') this.tone(520, 880, 0.12, A.rebuiltGain, 'sine', 0);
       if (event.type === 'game-over') {
         this.tone(330, 330, 0.22, A.lifeGain, 'triangle', 3, 0.35);
         this.tone(262, 262, 0.22, A.lifeGain, 'triangle', 3, 0.6);

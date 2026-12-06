@@ -22,6 +22,9 @@ let frame = 0;
 let hitStop = 0;
 let snapWorld = false;
 let lastAlpha = 1;
+// Slow motion: remaining duration and its total, for an eased return to speed.
+let slowmo = 0;
+let slowmoTotal = 1;
 
 function resize(): void {
   if (!canvas || !context) return;
@@ -39,21 +42,23 @@ function focusChanged(): void {
   active = document.hasFocus() && !document.hidden;
   input.clear(); game.clearFireBuffer(); synth.silence();
   renderer.suspend();
-  previousTime = undefined; accumulator = 0; hitStop = 0; snapWorld = true;
+  previousTime = undefined; accumulator = 0; hitStop = 0; slowmo = 0; snapWorld = true;
 }
 
 function consumeEvents(): void {
   const events = game.drainEvents();
   if (events.some((event) => event.type === 'clear-input' || event.type === 'reset')) input.clearPresses();
   for (const event of events) {
-    if (event.type === 'reset') { hitStop = 0; snapWorld = true; }
+    if (event.type === 'reset') { hitStop = 0; slowmo = 0; snapWorld = true; }
     if (!reducedMotion.matches) {
       if (event.type === 'death') hitStop = Math.max(hitStop, CONFIG.feedback.deathStop);
       if (event.type === 'castle-kill') hitStop = Math.max(hitStop, CONFIG.feedback.castleStop);
       if (event.type === 'core-hit' && event.counter) hitStop = Math.max(hitStop, CONFIG.feedback.counterStop);
+      if (event.type === 'castle-kill') { slowmo = slowmoTotal = CONFIG.feedback.slowmoCastle; }
+      if (event.type === 'game-over') { slowmo = slowmoTotal = CONFIG.feedback.slowmoDeath; }
     }
   }
-  renderer.consume(events); synth.consume(events);
+  renderer.consume(events, game); synth.consume(events);
 }
 
 window.addEventListener('keydown', (event) => {
@@ -77,7 +82,11 @@ function animate(milliseconds: number): void {
   if (!active) { previousTime = undefined; return; }
   const elapsed = previousTime === undefined ? 0 : Math.max(0, (milliseconds - previousTime) / 1000);
   previousTime = milliseconds;
-  const presentationDelta = Math.min(elapsed, CONFIG.simulation.maxPresentationDelta);
+  // Slow motion eases from slowmoScale back to full speed over its duration.
+  const timeScale = slowmo > 0 && !reducedMotion.matches ? CONFIG.feedback.slowmoScale + (1 - CONFIG.feedback.slowmoScale) * Math.pow(1 - slowmo / slowmoTotal, 2) : 1;
+  slowmo = Math.max(0, slowmo - elapsed);
+  const scaled = elapsed * timeScale;
+  const presentationDelta = Math.min(scaled, CONFIG.simulation.maxPresentationDelta);
   if (input.take('mute')) { synth.toggle(); renderer.muteChanged(); }
   if (input.take('hint')) renderer.replayHint();
   if (input.take('restart')) {
@@ -90,7 +99,7 @@ function animate(milliseconds: number): void {
   const remainingStop = hitStop - presentationDelta;
   hitStop = reducedMotion.matches || remainingStop <= CONFIG.simulation.timerEpsilon ? 0 : remainingStop;
   if (stopped) { accumulator = 0; snapWorld = true; }
-  else accumulator = Math.min(accumulator + elapsed, CONFIG.simulation.step * CONFIG.simulation.maxCatchUpTicks);
+  else accumulator = Math.min(accumulator + scaled, CONFIG.simulation.step * CONFIG.simulation.maxCatchUpTicks);
   let ticks = 0;
   while (accumulator >= CONFIG.simulation.step && ticks < CONFIG.simulation.maxCatchUpTicks) {
     game.update(CONFIG.simulation.step, input.snapshot());

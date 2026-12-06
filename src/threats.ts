@@ -8,6 +8,8 @@ import type { GameEvent, Ring, Ship } from './game';
 export interface Cannon {
   angle: number; previousAngle: number; mode: 'tracking' | 'charging' | 'locked' | 'recovery';
   elapsed: number; remaining: number; inhibit: number;
+  /** 0 single orb, 1 two-shot burst, 2 three-way spread; fixed when a charge begins. */
+  pattern: number; burstRemaining: number; burstTimer: number; burstAngle: number;
 }
 export interface Spark extends Pose {
   id: number; previous: Pose; vx: number; vy: number; turnVelocity: number;
@@ -26,7 +28,8 @@ export function orbAt(orb: Orb, time: number): Pose {
   return { x: mix(orb.previous.x, orb.x, time), y: mix(orb.previous.y, orb.y, time), angle: orb.angle };
 }
 function newCannon(): Cannon {
-  return { angle: Math.PI / 2, previousAngle: Math.PI / 2, mode: 'tracking', elapsed: 0, remaining: 0, inhibit: CONFIG.cannon.spawnInhibit };
+  return { angle: Math.PI / 2, previousAngle: Math.PI / 2, mode: 'tracking', elapsed: 0, remaining: 0, inhibit: CONFIG.cannon.spawnInhibit,
+    pattern: 0, burstRemaining: 0, burstTimer: 0, burstAngle: 0 };
 }
 function approach(from: number, to: number, step: number): number { return from + Math.max(-step, Math.min(step, to - from)); }
 function countdown(value: number, dt: number): number { return value - dt <= CONFIG.simulation.timerEpsilon ? 0 : value - dt; }
@@ -49,11 +52,13 @@ export class Threats {
     this.randomState = value >>> 0;
     return this.randomState / 0x100000000;
   }
-  castle(rings: readonly Ring[], first: boolean, sparkSpeed: number): void {
+  castle(rings: readonly Ring[], first: boolean, sparkSpeed: number, sparkCount = 3): void {
     this.clear();
     this.sparkSpeed = sparkSpeed;
     const delays = first ? CONFIG.spark.firstDelays : CONFIG.spark.laterDelays;
-    this.sparks = Array.from({ length: CONFIG.limits.sparks }, (_, id) => this.attach(id, rings, delays[id] ?? CONFIG.spark.laterDelays[2]));
+    const count = Math.min(CONFIG.limits.sparks, sparkCount);
+    // Extra sparks beyond the authored three launch later, staggered 2 s apart.
+    this.sparks = Array.from({ length: count }, (_, id) => this.attach(id, rings, delays[id] ?? CONFIG.spark.laterDelays[2] + (id - 2) * 2));
   }
   private attach(id: number, rings: readonly Ring[], delay: number, avoid?: Ship): Spark {
     const ringIndex = id % rings.length;
@@ -86,11 +91,11 @@ export class Threats {
   death(rings: readonly Ring[]): void {
     this.orbs.length = 0;
     this.cannon.mode = 'tracking'; this.cannon.elapsed = 0; this.cannon.remaining = 0;
-    this.cannon.inhibit = CONFIG.cannon.spawnInhibit;
+    this.cannon.inhibit = CONFIG.cannon.spawnInhibit; this.cannon.burstRemaining = 0;
     this.cannon.previousAngle = this.cannon.angle;
     this.sparks = this.sparks.map((spark) => {
       const replacementWait = Number.isFinite(spark.killedAt) ? CONFIG.spark.replacementDelay : spark.replacementWait;
-      const attached = this.attach(spark.id, rings, Math.max(replacementWait, CONFIG.spark.laterDelays[spark.id] ?? 6));
+      const attached = this.attach(spark.id, rings, Math.max(replacementWait, CONFIG.spark.laterDelays[spark.id] ?? 6 + (spark.id - 2) * 2));
       attached.replacementWait = replacementWait;
       return attached;
     });
@@ -99,6 +104,7 @@ export class Threats {
   /** A counter-shot aborts the charge without firing and forces full recovery. */
   shortCannon(): void {
     this.cannon.mode = 'recovery'; this.cannon.elapsed = 0; this.cannon.remaining = CONFIG.cannon.recovery;
+    this.cannon.burstRemaining = 0;
   }
 
   advanceSparks(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean): void {
@@ -187,15 +193,24 @@ export class Threats {
       return !orb.absorbed && orb.x >= 0 && orb.x <= CONFIG.arena.width && orb.y >= 0 && orb.y <= CONFIG.arena.height;
     });
   }
-  private ray(): { from: Vec; to: Vec } {
-    const dx = Math.cos(this.cannon.angle); const dy = Math.sin(this.cannon.angle);
+  private ray(angle = this.cannon.angle): { from: Vec; to: Vec } {
+    const dx = Math.cos(angle); const dy = Math.sin(angle);
     const from = { x: CONFIG.castle.x + dx * CONFIG.castle.barrelLength, y: CONFIG.castle.y + dy * CONFIG.castle.barrelLength };
     const xDistance = dx > 1e-12 ? (CONFIG.arena.width - from.x) / dx : dx < -1e-12 ? -from.x / dx : Infinity;
     const yDistance = dy > 1e-12 ? (CONFIG.arena.height - from.y) / dy : dy < -1e-12 ? -from.y / dy : Infinity;
     const distance = Math.min(xDistance, yDistance);
     return { from, to: { x: from.x + dx * distance, y: from.y + dy * distance } };
   }
-  advanceCannon(dt: number, rings: readonly Ring[], ship: Ship, events: GameEvent[]): void {
+  /** Launch one orb along an angle if its radius-aware path is clear. */
+  private launch(angle: number, rings: readonly Ring[]): boolean {
+    const ray = this.ray(angle);
+    if (!clearCastleRay(rings, ray.from, ray.to, CONFIG.cannon.orbRadius) || this.orbs.length >= CONFIG.limits.enemyShots) return false;
+    const pose = { ...ray.from, angle };
+    this.orbs.push({ ...pose, id: this.nextOrb++, previous: { ...pose },
+      vx: Math.cos(angle) * CONFIG.cannon.orbSpeed, vy: Math.sin(angle) * CONFIG.cannon.orbSpeed, expiresAt: Infinity, absorbed: undefined });
+    return true;
+  }
+  advanceCannon(dt: number, rings: readonly Ring[], ship: Ship, events: GameEvent[], pattern = 0): void {
     const cannon = this.cannon;
     const target = Math.atan2(ship.y - CONFIG.castle.y, ship.x - CONFIG.castle.x);
     const track = (duration: number): void => {
@@ -204,6 +219,17 @@ export class Threats {
     cannon.inhibit = countdown(cannon.inhibit, dt);
     let tracked = false;
     if (cannon.mode === 'recovery') {
+      // Burst follow-ups fire down the same committed line, no re-aim.
+      if (cannon.burstRemaining > 0) {
+        cannon.burstTimer -= dt;
+        if (cannon.burstTimer <= 0) {
+          cannon.burstRemaining--; cannon.burstTimer = CONFIG.cannon.burstGap;
+          const ray = this.ray(cannon.burstAngle);
+          if (this.launch(cannon.burstAngle, rings)) events.push({ type: 'cannon-fire', ...ray.from, angle: cannon.burstAngle });
+          else events.push({ type: 'cannon-blocked', ...ray.from, angle: cannon.burstAngle });
+        }
+        return;
+      }
       track(dt); cannon.remaining = countdown(cannon.remaining, dt);
       if (cannon.remaining > 0) return;
       cannon.mode = 'tracking'; tracked = true;
@@ -216,21 +242,20 @@ export class Threats {
       if (cannon.elapsed >= lockAt - CONFIG.simulation.timerEpsilon) cannon.mode = 'locked';
       if (cannon.elapsed < CONFIG.cannon.charge) return;
       const ray = this.ray();
-      const clear = clearCastleRay(rings, ray.from, ray.to, CONFIG.cannon.orbRadius);
-      if (clear && this.orbs.length < CONFIG.limits.enemyShots) {
-        const pose = { ...ray.from, angle: cannon.angle };
-        this.orbs.push({ ...pose, id: this.nextOrb++, previous: { ...pose },
-          vx: Math.cos(cannon.angle) * CONFIG.cannon.orbSpeed, vy: Math.sin(cannon.angle) * CONFIG.cannon.orbSpeed, expiresAt: Infinity, absorbed: undefined });
-        events.push({ type: 'cannon-fire', ...pose });
-      } else events.push({ type: 'cannon-blocked', ...ray.from, angle: cannon.angle });
+      const angles = cannon.pattern === 2 ? [cannon.angle, cannon.angle - CONFIG.cannon.spreadAngle, cannon.angle + CONFIG.cannon.spreadAngle] : [cannon.angle];
+      let fired = false;
+      for (const angle of angles) fired = this.launch(angle, rings) || fired;
+      if (fired) events.push({ type: 'cannon-fire', ...ray.from, angle: cannon.angle });
+      else events.push({ type: 'cannon-blocked', ...ray.from, angle: cannon.angle });
       cannon.mode = 'recovery'; cannon.remaining = CONFIG.cannon.recovery; cannon.elapsed = 0;
+      if (fired && cannon.pattern === 1) { cannon.burstRemaining = 1; cannon.burstTimer = CONFIG.cannon.burstGap; cannon.burstAngle = cannon.angle; }
       return;
     }
     if (!tracked) track(dt);
     if (cannon.inhibit > 0 || Math.abs(angleDelta(cannon.angle, target)) > CONFIG.cannon.aimTolerance) return;
     const ray = this.ray();
     if (!clearCastleRay(rings, ray.from, ray.to, CONFIG.cannon.orbRadius)) return;
-    cannon.mode = 'charging'; cannon.elapsed = 0;
+    cannon.mode = 'charging'; cannon.elapsed = 0; cannon.pattern = pattern;
     events.push({ type: 'cannon-charge' });
   }
 }
