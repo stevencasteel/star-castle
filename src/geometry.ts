@@ -114,7 +114,14 @@ function triangleSector(vertices: readonly Vec[], sector: Sector): Separation {
   for (const a of [sector.start, sector.start + SECTOR_ANGLE]) {
     for (const r of [sector.inner, sector.outer]) {
       const corner = polar(r, a);
-      if (insideTriangle(corner, vertices)) return { distance: 0, point: corner, normal: sectorNormal(corner, sector) };
+      // A sector corner poking into the hull pushes the ship straight away from
+      // that corner. Using the face normal here could point an inner corner's
+      // push at the core while the ship is threading a breach.
+      if (insideTriangle(corner, vertices)) {
+        const centroid = { x: vertices.reduce((sum, v) => sum + v.x, 0) / 3, y: vertices.reduce((sum, v) => sum + v.y, 0) / 3 };
+        const away = subtract(centroid, corner);
+        return { distance: 0, point: corner, normal: length(away) > 1e-9 ? normalized(away) : sectorNormal(corner, sector) };
+      }
     }
   }
   for (let i = 0; i < 3; i++) {

@@ -21,6 +21,7 @@ let accumulator = 0;
 let frame = 0;
 let hitStop = 0;
 let snapWorld = false;
+let lastAlpha = 1;
 
 function resize(): void {
   if (!canvas || !context) return;
@@ -31,7 +32,7 @@ function resize(): void {
   canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
   canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
   context.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-  renderer.draw(game, input, 1, synth.muted, reducedMotion.matches);
+  renderer.draw(game, input, lastAlpha, synth.muted, reducedMotion.matches);
 }
 
 function focusChanged(): void {
@@ -49,6 +50,7 @@ function consumeEvents(): void {
     if (!reducedMotion.matches) {
       if (event.type === 'death') hitStop = Math.max(hitStop, CONFIG.feedback.deathStop);
       if (event.type === 'castle-kill') hitStop = Math.max(hitStop, CONFIG.feedback.castleStop);
+      if (event.type === 'core-hit' && event.counter) hitStop = Math.max(hitStop, CONFIG.feedback.counterStop);
     }
   }
   renderer.consume(events); synth.consume(events);
@@ -98,12 +100,17 @@ function animate(milliseconds: number): void {
     if (hitStop > 0) { accumulator = 0; snapWorld = true; break; }
   }
   synth.thrust(game.playable && game.ship.thrusting);
+  synth.brake(game.playable && game.ship.braking);
+  synth.engineSpeed(game.playable ? Math.hypot(game.ship.vx, game.ship.vy) : 0);
   synth.rebuild(game.rings, game.castleAlive);
   synth.cannon(game.threats.cannon, game.castleAlive);
-  renderer.draw(game, input, snapWorld ? 1 : accumulator / CONFIG.simulation.step, synth.muted, reducedMotion.matches);
+  lastAlpha = snapWorld ? 1 : accumulator / CONFIG.simulation.step;
+  renderer.draw(game, input, lastAlpha, synth.muted, reducedMotion.matches);
 }
 
 consumeEvents(); resize(); frame = requestAnimationFrame(animate);
+// Development-only handle for inspecting the simulation from the console.
+if (import.meta.env.DEV) Object.assign(window, { __starCastle: { game, Game, CONFIG, renderer, input } });
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     cancelAnimationFrame(frame); listeners.abort(); input.clear(); synth.destroy();

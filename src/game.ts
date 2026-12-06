@@ -11,7 +11,7 @@ export { angleDelta, wrap, wrappedDelta } from './math';
 
 export interface Transform extends Pose {}
 export interface Ship extends Transform {
-  previous: Transform; vx: number; vy: number; protection: number; thrusting: boolean; stun: number; zapCooldown: number;
+  previous: Transform; vx: number; vy: number; protection: number; thrusting: boolean; braking: boolean; stun: number; zapCooldown: number;
 }
 export interface Shot {
   id: number; x: number; y: number; previousX: number; previousY: number;
@@ -19,8 +19,8 @@ export interface Shot {
 }
 export interface Segment { hp: number; destroyedAt: number; }
 export interface Ring {
-  radius: number; angle: number; previousAngle: number; speed: number;
-  segments: Segment[]; rebuild: 'solid' | 'warning' | 'pending'; warning: number; rebuiltAt: number;
+  radius: number; angle: number; previousAngle: number; speed: number; baseSpeed: number;
+  segments: Segment[]; rebuild: 'solid' | 'warning' | 'pending'; warning: number; pendingTime: number;
 }
 interface Impact { x: number; y: number; nx: number; ny: number; vx: number; vy: number; }
 export type GameEvent =
@@ -28,10 +28,13 @@ export type GameEvent =
   | { type: 'reset' | 'spawn' | 'clear-input' }
   | ({ type: 'shield-hit' | 'segment-break'; ring: number; sector: number; tangentialX: number; tangentialY: number } & Impact)
   | { type: 'rebuild-start' | 'rebuild-pending' | 'rebuilt'; ring: number }
-  | { type: 'core-hit'; x: number; y: number }
+  | { type: 'core-hit'; x: number; y: number; damage: number; counter: boolean }
+  | { type: 'phase'; phase: number }
   | { type: 'zap'; x: number; y: number }
+  | { type: 'discharge'; ring: number; x: number; y: number }
+  | { type: 'game-over'; round: number }
   | { type: 'life-gain'; index: number }
-  | { type: 'round-start' }
+  | { type: 'round-start'; round: number }
   | { type: 'cannon-charge' }
   | { type: 'cannon-fire' | 'cannon-blocked'; x: number; y: number; angle: number }
   | { type: 'orb-absorbed' | 'spark-warning' | 'spark-detach' | 'spark-kill'; x: number; y: number }
@@ -39,6 +42,17 @@ export type GameEvent =
   | { type: 'castle-kill'; arcs: { radius: number; angle: number; speed: number; ring: number }[] };
 interface ShotHit extends Contact { spark?: Spark; }
 interface ShotCandidate { shot: Shot; hit: ShotHit; }
+
+/** Thrust/brake authority while zapped: none during the hard short, partial while sputtering. */
+export function thrustAuthority(stun: number): number {
+  if (stun <= 0) return 1;
+  return stun > CONFIG.zap.duration - CONFIG.zap.hardLockout ? 0 : CONFIG.zap.sputter;
+}
+/** Reactor phase from remaining core health: 0 intact, 1 strained, 2 critical. */
+export function reactorPhase(health: number): number {
+  const [strained = 5, critical = 2] = CONFIG.castle.phaseThresholds;
+  return health <= critical ? 2 : health <= strained ? 1 : 0;
+}
 
 export class Game {
   ship: Ship;
@@ -64,15 +78,16 @@ export class Game {
   constructor() { this.ship = this.createShip(); this.reset(); }
 
   private createShip(transform: Pose = { x: CONFIG.ship.spawnX, y: CONFIG.ship.spawnY, angle: CONFIG.ship.spawnAngle }): Ship {
-    return { ...transform, previous: { ...transform }, vx: 0, vy: 0, protection: CONFIG.ship.protection, thrusting: false, stun: 0, zapCooldown: 0 };
+    return { ...transform, previous: { ...transform }, vx: 0, vy: 0, protection: CONFIG.ship.protection, thrusting: false, braking: false, stun: 0, zapCooldown: 0 };
   }
   private createCastle(): void {
     const parameters = roundParameters(this.round);
     this.rings = CONFIG.castle.ringRadii.map((radius, index) => {
       const angle = CONFIG.castle.offsets[index] ?? 0;
-      return { radius, angle, previousAngle: angle, speed: parameters.ringSpeeds[index] ?? 0,
+      const speed = parameters.ringSpeeds[index] ?? 0;
+      return { radius, angle, previousAngle: angle, speed, baseSpeed: speed,
         segments: Array.from({ length: CONFIG.castle.sectors }, () => ({ hp: CONFIG.castle.segmentHealth, destroyedAt: Infinity })),
-        rebuild: 'solid', warning: 0, rebuiltAt: -Infinity };
+        rebuild: 'solid', warning: 0, pendingTime: 0 };
     });
     this.coreHealth = CONFIG.castle.coreHealth;
     this.threats.castle(this.rings, this.round === 1, parameters.sparkSpeed);
@@ -98,7 +113,7 @@ export class Game {
       this.transition = this.transition - dt <= CONFIG.simulation.timerEpsilon ? 0 : this.transition - dt;
       if (this.transition === 0) {
         if (this.lives === 0) { this.reset(); return; }
-        if (this.state === 'castle-destroyed') { this.round++; this.createCastle(); this.events.push({ type: 'round-start' }); }
+        if (this.state === 'castle-destroyed') { this.round++; this.createCastle(); this.events.push({ type: 'round-start', round: this.round }); }
         this.spawn();
         // A released tap from an unplayable tick cannot become a spawn shot.
         input = { ...input, firePressed: false };
@@ -132,13 +147,21 @@ export class Game {
     const ship = this.ship;
     ship.previous = { x: ship.x, y: ship.y, angle: ship.angle };
     const targetAngle = ship.angle + (Number(input.right) - Number(input.left)) * CONFIG.ship.turnSpeed * dt;
-    const thrustTime = Math.max(0, dt - ship.stun);
     ship.stun = ship.stun - dt <= CONFIG.simulation.timerEpsilon ? 0 : ship.stun - dt;
     ship.zapCooldown = Math.max(0, ship.zapCooldown - dt);
-    ship.thrusting = input.thrust && ship.stun === 0;
-    if (input.thrust && thrustTime > 0) {
-      ship.vx += Math.cos(targetAngle) * CONFIG.ship.acceleration * thrustTime;
-      ship.vy += Math.sin(targetAngle) * CONFIG.ship.acceleration * thrustTime;
+    const authority = thrustAuthority(ship.stun);
+    ship.thrusting = input.thrust && authority > 0;
+    if (ship.thrusting) {
+      ship.vx += Math.cos(targetAngle) * CONFIG.ship.acceleration * authority * dt;
+      ship.vy += Math.sin(targetAngle) * CONFIG.ship.acceleration * authority * dt;
+    }
+    // Retro brake bleeds velocity along its own direction, independent of the
+    // nose, so the ship can hold position on a firing lane without turning.
+    const moving = Math.hypot(ship.vx, ship.vy);
+    ship.braking = input.brake && authority > 0 && moving > 0;
+    if (ship.braking) {
+      const scale = Math.max(0, moving - CONFIG.ship.brake * authority * dt) / moving;
+      ship.vx *= scale; ship.vy *= scale;
     }
     const speed = Math.hypot(ship.vx, ship.vy);
     if (speed > CONFIG.ship.speedCap) { ship.vx *= CONFIG.ship.speedCap / speed; ship.vy *= CONFIG.ship.speedCap / speed; }
@@ -197,20 +220,30 @@ export class Game {
 
   private zapShip(contact: Contact, remainingTime: number): void {
     const ship = this.ship;
-    const inward = ship.vx * contact.normal.x + ship.vy * contact.normal.y;
-    const rebound = Math.max(CONFIG.zap.bounceSpeed, -inward * CONFIG.zap.restitution);
-    ship.vx += contact.normal.x * (rebound - inward);
-    ship.vy += contact.normal.y * (rebound - inward);
+    const { normal, point } = contact;
+    const inward = ship.vx * normal.x + ship.vy * normal.y;
+    // A normal pointing toward the core means the ship struck an inner face.
+    // That rebound is soft and capped so a graze never fires a helpless ship
+    // into the lethal core.
+    const rx = point.x - CONFIG.castle.x; const ry = point.y - CONFIG.castle.y;
+    const coreFacing = (normal.x * rx + normal.y * ry) / (Math.hypot(rx, ry) || 1) < -0.5;
+    const rebound = coreFacing ? CONFIG.zap.coreFacingBounce : Math.max(CONFIG.zap.bounceSpeed, -inward * CONFIG.zap.restitution);
+    ship.vx += normal.x * (rebound - inward);
+    ship.vy += normal.y * (rebound - inward);
     const speed = Math.hypot(ship.vx, ship.vy);
     if (speed > CONFIG.ship.speedCap) { ship.vx *= CONFIG.ship.speedCap / speed; ship.vy *= CONFIG.ship.speedCap / speed; }
-    // Contact always blocks and bounces. Debounce only the stun/cue so a sliding
-    // hull cannot generate a burst of zaps from adjacent sectors in one tick.
-    if (ship.zapCooldown <= CONFIG.simulation.timerEpsilon) {
-      ship.stun = CONFIG.zap.duration - remainingTime;
-      ship.zapCooldown = CONFIG.zap.retriggerDelay - remainingTime;
-      this.events.push({ type: 'zap', x: contact.point.x, y: contact.point.y });
-    }
-    ship.thrusting = false;
+    // Contact always blocks and bounces, but only the first contact stuns. The
+    // ship is then immune until it has had a window of full control, so it can
+    // never be pinballed between two rings in a permanent stun-lock.
+    this.stunShip(point, remainingTime);
+  }
+  private stunShip(point: Vec, remainingTime: number): void {
+    const ship = this.ship;
+    if (ship.zapCooldown > CONFIG.simulation.timerEpsilon) return;
+    ship.stun = CONFIG.zap.duration - remainingTime;
+    ship.zapCooldown = CONFIG.zap.duration + CONFIG.zap.immunity - remainingTime;
+    ship.thrusting = false; ship.braking = false;
+    this.events.push({ type: 'zap', x: point.x, y: point.y });
   }
 
   private separateHull(): boolean {
@@ -323,12 +356,24 @@ export class Game {
     // accepted even when immediately absorbed, with feedback at the true contact.
     const exit = arenaExitTime(ship, muzzle);
     const end = { x: mix(ship.x, muzzle.x, exit), y: mix(ship.y, muzzle.y, exit), angle: ship.angle };
-    const hit = this.projectileContact(ship, end, 1, 1);
-    const x = hit ? mix(ship.x, end.x, hit.time) : end.x;
-    const y = hit ? mix(ship.y, end.y, hit.time) : end.y;
+    let hit = this.projectileContact(ship, end, 1, 1);
+    let x = hit ? mix(ship.x, end.x, hit.time) : end.x;
+    let y = hit ? mix(ship.y, end.y, hit.time) : end.y;
+    if (!hit && exit < 1) {
+      // The ship wraps and its nose is drawn across the seam, so the shot
+      // leaves from that visible wrapped nose rather than vanishing.
+      const W = CONFIG.arena.width; const H = CONFIG.arena.height;
+      const shiftX = muzzle.x < 0 ? W : muzzle.x > W ? -W : 0;
+      const shiftY = muzzle.y < 0 ? H : muzzle.y > H ? -H : 0;
+      const entry = { x: end.x + shiftX, y: end.y + shiftY, angle: ship.angle };
+      shot.x = muzzle.x + shiftX; shot.y = muzzle.y + shiftY; shot.previousX = shot.x; shot.previousY = shot.y;
+      hit = this.projectileContact(entry, { x: shot.x, y: shot.y, angle: ship.angle }, 1, 1);
+      x = hit ? mix(entry.x, shot.x, hit.time) : shot.x;
+      y = hit ? mix(entry.y, shot.y, hit.time) : shot.y;
+    }
     this.events.push({ type: 'fire', x, y, angle: ship.angle });
     if (hit) this.impact({ ...hit, time: 1 }, shot.vx, shot.vy);
-    else if (muzzle.x >= 0 && muzzle.x <= CONFIG.arena.width && muzzle.y >= 0 && muzzle.y <= CONFIG.arena.height) this.shots.push(shot);
+    else if (shot.x >= 0 && shot.x <= CONFIG.arena.width && shot.y >= 0 && shot.y <= CONFIG.arena.height) this.shots.push(shot);
     this.cooldown = CONFIG.bullet.interval + remainder; this.bufferedFire = -1;
   }
   private impact(hit: ShotHit, vx: number, vy: number): void {
@@ -341,9 +386,23 @@ export class Game {
     const ring = this.rings[hit.ring];
     if (!ring) {
       if (this.coreHealth <= 0) return;
-      this.coreHealth--;
-      this.events.push({ type: 'core-hit', x: hit.point.x, y: hit.point.y });
-      if (this.coreHealth === 0) this.coreHit = true;
+      // Counter-shot: hitting the core while the cannon is charging or locked
+      // means firing straight down a loaded barrel. Reward it with double
+      // damage and short the cannon into recovery.
+      const cannon = this.threats.cannon;
+      const counter = cannon.mode === 'charging' || cannon.mode === 'locked';
+      const damage = counter ? CONFIG.castle.counterDamage : 1;
+      const before = reactorPhase(this.coreHealth);
+      this.coreHealth = Math.max(0, this.coreHealth - damage);
+      if (counter) this.threats.shortCannon();
+      this.events.push({ type: 'core-hit', x: hit.point.x, y: hit.point.y, damage, counter });
+      if (this.coreHealth === 0) { this.coreHit = true; return; }
+      const phase = reactorPhase(this.coreHealth);
+      if (phase !== before) {
+        const multiplier = CONFIG.castle.phaseRingSpeed[phase] ?? 1;
+        for (const ring of this.rings) ring.speed = ring.baseSpeed * multiplier;
+        this.events.push({ type: 'phase', phase });
+      }
       return;
     }
     const segment = ring.segments[hit.sector]; if (!segment || segment.hp === 0) return;
@@ -360,7 +419,8 @@ export class Game {
     if (died) {
       this.threats.death(this.rings);
       this.lives--; this.events.push({ type: 'death', x: this.ship.x, y: this.ship.y, angle: this.ship.angle, lifeIndex: this.lives });
-      this.state = 'respawning'; this.transition = CONFIG.transitions.death;
+      this.state = 'respawning'; this.transition = this.lives === 0 ? CONFIG.transitions.gameOver : CONFIG.transitions.death;
+      if (this.lives === 0) this.events.push({ type: 'game-over', round: this.round });
     }
     if (this.coreHit) {
       this.clears++;
@@ -380,16 +440,25 @@ export class Game {
       // death deadline instead of extending it on that later impact.
       this.transition = this.lives === 0 ? this.transition : CONFIG.transitions.castle;
     }
-    if (died || this.coreHit) { this.ship.thrusting = false; this.ship.stun = 0; this.ship.zapCooldown = 0; this.clearFireBuffer(); this.events.push({ type: 'clear-input' }); }
+    if (died || this.coreHit) { this.ship.thrusting = false; this.ship.braking = false; this.ship.stun = 0; this.ship.zapCooldown = 0; this.clearFireBuffer(); this.events.push({ type: 'clear-input' }); }
   }
   private updateRebuilds(dt: number): void {
     this.rings.forEach((ring, index) => {
-      if (ring.segments.some((segment) => segment.hp > 0)) return;
+      if (ring.segments.some((segment) => segment.hp > 0)) { ring.pendingTime = 0; return; }
       const occupied = this.playable && hullOverlapsAnnulus(this.ship, ring.radius);
       if (occupied) {
-        if (ring.rebuild !== 'pending') this.events.push({ type: 'rebuild-pending', ring: index });
-        ring.rebuild = 'pending'; ring.warning = CONFIG.castle.rebuildWarning; return;
+        if (ring.rebuild !== 'pending') { this.events.push({ type: 'rebuild-pending', ring: index }); ring.pendingTime = 0; }
+        ring.rebuild = 'pending'; ring.warning = CONFIG.castle.rebuildWarning;
+        // Camping inside a destroyed ring cannot hold it open forever: the
+        // re-forming field builds charge, then discharges and shoves the ship out.
+        ring.pendingTime += dt;
+        if (ring.pendingTime >= CONFIG.castle.pendingLimit) {
+          ring.pendingTime = 0;
+          this.discharge(index);
+        }
+        return;
       }
+      ring.pendingTime = 0;
       if (ring.rebuild !== 'warning') {
         ring.rebuild = 'warning'; ring.warning = CONFIG.castle.rebuildWarning;
         this.events.push({ type: 'rebuild-start', ring: index }); return;
@@ -398,9 +467,22 @@ export class Game {
       if (ring.warning > 0) return;
       // Ring regeneration does not heal the boss.
       for (const segment of ring.segments) { segment.hp = CONFIG.castle.segmentHealth; segment.destroyedAt = Infinity; }
-      ring.rebuild = 'solid'; ring.rebuiltAt = this.time;
+      ring.rebuild = 'solid';
       this.events.push({ type: 'rebuilt', ring: index });
     });
+  }
+
+  private discharge(ring: number): void {
+    const ship = this.ship;
+    const dx = ship.x - CONFIG.castle.x; const dy = ship.y - CONFIG.castle.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const nx = dx / distance; const ny = dy / distance;
+    const outward = ship.vx * nx + ship.vy * ny;
+    if (outward < CONFIG.castle.pendingPush) { ship.vx += nx * (CONFIG.castle.pendingPush - outward); ship.vy += ny * (CONFIG.castle.pendingPush - outward); }
+    const speed = Math.hypot(ship.vx, ship.vy);
+    if (speed > CONFIG.ship.speedCap) { ship.vx *= CONFIG.ship.speedCap / speed; ship.vy *= CONFIG.ship.speedCap / speed; }
+    this.events.push({ type: 'discharge', ring, x: ship.x, y: ship.y });
+    this.stunShip({ x: ship.x, y: ship.y }, 0);
   }
 
   drainEvents(): GameEvent[] { return this.events.splice(0); }

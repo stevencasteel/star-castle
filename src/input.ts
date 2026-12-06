@@ -2,7 +2,7 @@ import { ACTIONS, BINDINGS } from './config';
 import type { Action } from './config';
 
 export interface InputSnapshot {
-  left: boolean; right: boolean; thrust: boolean; fire: boolean; firePressed: boolean;
+  left: boolean; right: boolean; thrust: boolean; brake: boolean; fire: boolean; firePressed: boolean;
 }
 
 export class Input {
@@ -31,7 +31,7 @@ export class Input {
   snapshot(): InputSnapshot {
     return {
       left: this.isHeld('left'), right: this.isHeld('right'),
-      thrust: this.isHeld('thrust'), fire: this.isHeld('fire'), firePressed: this.take('fire'),
+      thrust: this.isHeld('thrust'), brake: this.isHeld('brake'), fire: this.isHeld('fire'), firePressed: this.take('fire'),
     };
   }
 

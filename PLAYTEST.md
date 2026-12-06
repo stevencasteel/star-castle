@@ -1,6 +1,6 @@
 # Human playtest handoff
 
-Build **0.6.0**, tuning **2**, seed **1980**. The implementation is source-reviewed and compiled. Revised runtime behavior and feel are **awaiting human playtest**. This checklist belongs to the human; no automated gameplay or instrumentation is needed.
+Build **0.7.0**, tuning **3**, seed **1980**. See the README's 0.7.0 section for what changed. The implementation is source-reviewed and compiled. Revised runtime behavior and feel are **awaiting human playtest**. This checklist belongs to the human; no automated gameplay or instrumentation is needed.
 
 This is the original ten-part handoff checklist adapted to the user's new boss-health, ring-zap, and no-scoring requirements. Start with an ordinary uncoached attempt, then try whichever checks arise naturally. No need to force rare trades or complete every round.
 
@@ -27,3 +27,9 @@ Use one entry per issue:
 - **Priority:** blocks play, affects fairness/readability, or polish preference.
 
 Also report what felt good and should stay. A screenshot plus a short timing/sound observation is useful; an optional clip can clarify elusive collisions. The next changes should target observed behavior, not speculative retuning.
+
+## 0.7.0 additions
+
+11. **Brake and counter-shot.** Use C to stop on a firing lane, then shoot through an alignment. Try shooting the core while the cannon's brackets are closing. Does `COUNTER ×2` feel rewarding, and is it worth the risk? Is the brake too strong (does it make the ship feel floaty-then-sticky)?
+12. **Reactor phases.** Watch the fight change at 5 and 2 health. Is the faster spin readable, and does critical feel like a climax rather than a wall?
+13. **Zap and discharge.** Hit a ring and feel the hard short turn into sputtering thrust. Try to get stuck between rings; you shouldn't stay stunned. Sit in a destroyed ring's lane and watch it charge and discharge.

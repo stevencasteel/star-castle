@@ -96,6 +96,10 @@ export class Threats {
     });
   }
   spawn(): void { this.cannon.inhibit = CONFIG.cannon.spawnInhibit; }
+  /** A counter-shot aborts the charge without firing and forces full recovery. */
+  shortCannon(): void {
+    this.cannon.mode = 'recovery'; this.cannon.elapsed = 0; this.cannon.remaining = CONFIG.cannon.recovery;
+  }
 
   advanceSparks(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean): void {
     this.cannon.previousAngle = this.cannon.angle;
