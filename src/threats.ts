@@ -141,12 +141,23 @@ export class Threats {
     this.phase.angle = angle; this.phase.previousAngle = angle;
     events.push({ type: 'phase-charge', angle });
   }
-  /** Rapid hits from a stationary spot siphon energy into the core's phase blob. */
+  private isCamping(ship: Ship): boolean {
+    const dist = Math.hypot(wrappedDelta(this.phase.anchor.x, ship.x, CONFIG.arena.width), wrappedDelta(this.phase.anchor.y, ship.y, CONFIG.arena.height));
+    if (dist <= CONFIG.phaseBlob.campRadius) return true;
+    // Also treat staying inside the cannon's line of sight with low lateral/orbital
+    // speed (e.g. bobbing straight in-and-out along a lane) as camping.
+    const rx = ship.x - CONFIG.castle.x; const ry = ship.y - CONFIG.castle.y;
+    const r = Math.hypot(rx, ry) || 1;
+    const shipBearing = Math.atan2(ry, rx);
+    const inSight = Math.abs(angleDelta(this.cannon.angle, shipBearing)) <= CONFIG.phaseBlob.aimCone;
+    const tangentialSpeed = Math.abs(rx * ship.vy - ry * ship.vx) / r;
+    return inSight && tangentialSpeed < CONFIG.phaseBlob.evadeSpeed;
+  }
+  /** Rapid hits from a stationary or lane-camped spot siphon energy into the core's phase blob. */
   feedPhaseSpam(ship: Ship, events: GameEvent[], allowMoving = true): boolean {
     const phase = this.phase;
     if (phase.mode !== 'idle' || phase.cooldown > 0) return false;
-    const dist = Math.hypot(wrappedDelta(phase.anchor.x, ship.x, CONFIG.arena.width), wrappedDelta(phase.anchor.y, ship.y, CONFIG.arena.height));
-    const camping = dist <= CONFIG.phaseBlob.campRadius;
+    const camping = this.isCamping(ship);
     if (!camping && (!allowMoving || ship.protection > 0 || phase.grace > 0)) return false;
     phase.charge = Math.min(1, phase.charge + (camping ? CONFIG.phaseBlob.spamCampBoost : CONFIG.phaseBlob.spamHitBoost));
     if (phase.charge >= 1 - CONFIG.simulation.timerEpsilon) this.beginPhaseCharge(ship, events);
@@ -307,7 +318,7 @@ export class Threats {
     const step = dist > maxLag ? (dist - maxLag) / dist : follow;
     phase.anchor.x = wrap(phase.anchor.x + dx * step, CONFIG.arena.width);
     phase.anchor.y = wrap(phase.anchor.y + dy * step, CONFIG.arena.height);
-    if (phase.cooldown > 0 || dist > CONFIG.phaseBlob.campRadius) {
+    if (phase.cooldown > 0 || !this.isCamping(ship)) {
       phase.charge = Math.max(0, phase.charge - CONFIG.phaseBlob.drainRate * dt);
       return;
     }

@@ -87,10 +87,10 @@ export class Synth {
         this.noise(1600, 4200, A.boostDuration * 0.8, A.boostGain * 0.6, 1, panFor(event.x));
       }
       if (event.type === 'phase-charge') {
-        // Three rising warbly pulses mark the fixed 1.1 s barrier-piercing telegraph.
-        this.tone(190, 260, A.phaseChargeDuration, A.phaseChargeGain, 'sine', 2, 0);
-        this.tone(260, 360, A.phaseChargeDuration, A.phaseChargeGain * 1.1, 'sine', 2, 0.36);
-        this.tone(360, 520, A.phaseChargeDuration * 1.4, A.phaseChargeGain * 1.25, 'triangle', 2, 0.72);
+        // Three rising warbly pulses mark the fixed 0.75 s barrier-piercing telegraph.
+        this.tone(210, 290, A.phaseChargeDuration, A.phaseChargeGain, 'sine', 2, 0);
+        this.tone(290, 410, A.phaseChargeDuration, A.phaseChargeGain * 1.1, 'sine', 2, 0.24);
+        this.tone(410, 580, A.phaseChargeDuration * 1.4, A.phaseChargeGain * 1.25, 'triangle', 2, 0.48);
       }
       if (event.type === 'phase-fire' && !died && !castleKill) {
         const pan = panFor(event.x);
@@ -156,16 +156,18 @@ export class Synth {
         this.tone(1350, 720, A.cannonRackDuration * 0.7, A.cannonRackGain * 0.65, 'square', 1);
       }
       if (event.type === 'cannon-lock') {
-        // Pump-action SLAM FORWARD into battery: unmistakable sharp lock clack.
-        this.noise(6200, 2200, A.cannonRackDuration * 0.85, A.cannonRackGain, 2);
-        this.tone(760, 1420, A.cannonRackDuration * 0.9, A.cannonRackGain * 0.9, 'square', 2);
+        // Pump-action SLAM FORWARD into battery: unmistakable sharp metallic ka-CHINK.
+        this.noise(6400, 2200, A.cannonRackDuration * 0.9, A.cannonRackGain, 2);
+        this.tone(760, 1480, A.cannonRackDuration * 0.95, A.cannonRackGain * 0.95, 'square', 2);
+        this.tone(2200, 1900, A.cannonRackDuration * 1.1, A.cannonRackGain * 0.5, 'sine', 2, 0.012);
       }
       if (event.type === 'cannon-fire') {
-        // High-velocity sniper rifle crack: supersonic whip + deep punch.
+        // High-velocity sniper rifle crack: supersonic whip + resonant snap + bass punch.
         const pan = panFor(event.x);
-        this.noise(6400, 520, A.cannonDuration * 0.85, A.cannonGain * 0.65, 2, pan);
-        this.tone(2400, 340, A.cannonDuration * 0.45, A.cannonChirpGain, 'sawtooth', 2, 0, pan);
-        this.tone(210, 44, A.cannonDuration, A.cannonGain, 'triangle', 2, 0, pan);
+        this.noise(6800, 480, A.cannonDuration * 0.9, A.cannonGain * 0.75, 2, pan);
+        this.tone(2800, 320, A.cannonDuration * 0.45, A.cannonChirpGain, 'sawtooth', 2, 0, pan);
+        this.tone(220, 42, A.cannonDuration, A.cannonGain, 'triangle', 2, 0, pan);
+        this.duck();
       }
       if (event.type === 'cannon-blocked') this.noise(1700, 350, A.blockedDuration, A.blockedGain, 0, panFor(event.x));
       if (event.type === 'orb-absorbed') this.noise(3400, 900, A.absorbDuration, A.absorbGain, 0, panFor(event.x));
