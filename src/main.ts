@@ -27,13 +27,13 @@ let slowmo = 0;
 let slowmoTotal = 1;
 
 function resize(): void {
-  if (!canvas || !context) return;
+  if (!canvas || !context || window.innerWidth <= 0 || window.innerHeight <= 0) return;
   const scale = Math.min(window.innerWidth / CONFIG.arena.width, window.innerHeight / CONFIG.arena.compositionHeight);
   const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.limits.maxDpr);
   const width = CONFIG.arena.width * scale;
   const height = CONFIG.arena.compositionHeight * scale;
   canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
-  canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+  canvas.width = Math.max(1, Math.round(width * dpr)); canvas.height = Math.max(1, Math.round(height * dpr));
   context.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   renderer.draw(game, input, lastAlpha, synth.muted, reducedMotion.matches);
 }
@@ -66,7 +66,7 @@ window.addEventListener('keydown', (event) => {
   const action = input.key(event, true);
   if (action) {
     if (!event.repeat) renderer.keyPressed(action);
-    if (!game.playable) input.take('fire');
+    if (!game.playable) { input.take('fire'); input.take('boost'); }
     void synth.unlock();
   }
 }, { signal: listeners.signal });

@@ -78,9 +78,34 @@ export class Synth {
   consume(events: readonly GameEvent[]): void {
     // One dominant blast for a same-tick trade; both gameplay outcomes remain intact.
     const castleKill = events.some((event) => event.type === 'castle-kill');
+    const died = events.some((event) => event.type === 'death');
     for (const event of events) {
       if (event.type === 'reset') this.silence();
-      if (event.type === 'fire') this.tone(1080, 320, CONFIG.feedback.shotDuration, CONFIG.feedback.shotGain, 'triangle', 0, 0, panFor(event.x));
+      if (event.type === 'fire') {
+        const pitch = 1 + event.heat * 0.25;
+        this.tone(1080 * pitch, 320 * pitch, CONFIG.feedback.shotDuration, CONFIG.feedback.shotGain, 'triangle', 0, 0, panFor(event.x));
+      }
+      if (event.type === 'overheat') {
+        this.noise(4400, 600, A.overheatDuration, A.overheatGain, 1, panFor(event.x));
+        this.tone(240, 110, A.overheatDuration * 0.7, A.overheatGain * 0.7, 'sawtooth', 1, 0, panFor(event.x));
+      }
+      if (event.type === 'boost') {
+        this.tone(140, 520, A.boostDuration, A.boostGain, 'triangle', 1, 0, panFor(event.x));
+        this.noise(1600, 4200, A.boostDuration * 0.8, A.boostGain * 0.6, 1, panFor(event.x));
+      }
+      if (event.type === 'lock-drop') {
+        // Three rising sonar pips mark the fixed 1.0 s strike warning.
+        const pan = panFor(event.x);
+        this.tone(740, 740, A.lockPipDuration, A.lockPipGain, 'sine', 2, 0, pan);
+        this.tone(920, 920, A.lockPipDuration, A.lockPipGain, 'sine', 2, 0.33, pan);
+        this.tone(1160, 1160, A.lockPipDuration, A.lockPipGain * 1.15, 'sine', 2, 0.66, pan);
+      }
+      if (event.type === 'lock-blast' && !died && !castleKill) {
+        const pan = panFor(event.x);
+        this.tone(140, 38, A.lockBlastDuration, A.lockBlastGain, 'sawtooth', 2, 0, pan);
+        this.noise(2400, 180, A.lockBlastDuration, A.lockBlastGain * 0.65, 2, pan);
+        this.duck();
+      }
       if (event.type === 'core-hit' && !castleKill) {
         this.tone(260, 70, A.coreHitDuration, A.coreHitGain, 'triangle', 1);
         if (event.counter) {
@@ -118,6 +143,7 @@ export class Synth {
         this.tone(880, 880, half, A.lifeGain, 'sine', 2, half);
       }
       if (event.type === 'spark-warning') this.tone(990, 1150, A.sparkWarningDuration, A.sparkWarningGain, 'sine', 1, 0, panFor(event.x));
+      if (event.type === 'spark-detach') this.tone(540, 860, A.sparkDetachDuration, A.sparkDetachGain, 'triangle', 0, 0, panFor(event.x));
       if (event.type === 'spark-kill') this.tone(620, 150, A.sparkKillDuration, A.sparkKillGain, 'triangle', 0, 0, panFor(event.x));
       if (event.type === 'cannon-fire') {
         this.tone(160, 55, A.cannonDuration, A.cannonGain, 'triangle', 1, 0, panFor(event.x));
@@ -153,32 +179,42 @@ export class Synth {
 
   // Account for scheduled intervals, including retiring voices. A higher-priority
   // cue may replace a routine voice only AFTER its click-preventing fade ends.
-  // Three reusable oscillators plus at most thirteen transient sources can sound.
+  // Four reusable sustained sources plus at most twelve transient sources can sound.
   private startTime(priority: number, delay: number): number | undefined {
     const context = this.context;
     if (!context || !this.master || context.state !== 'running' || this.muted) return undefined;
     let start = context.currentTime + delay;
     const cap = CONFIG.limits.audioVoices - A.sustainedVoices - (priority === 0 ? A.reservedVoices : 0);
-    const remaining = (): Voice[] => [...this.voices].filter((voice) => voice.endsAt > start);
-    if (remaining().length < cap) return start;
+    let active = 0;
+    let victim: Voice | undefined;
+    for (const voice of this.voices) {
+      if (voice.endsAt <= start) continue;
+      active++;
+      if (voice.priority < priority && (!victim || voice.priority < victim.priority || (voice.priority === victim.priority && voice.endsAt < victim.endsAt))) {
+        victim = voice;
+      }
+    }
+    if (active < cap) return start;
     if (priority === 0) return undefined;
-    const victim = remaining().filter((voice) => voice.priority < priority).sort((a, b) => a.priority - b.priority || a.endsAt - b.endsAt)[0];
-    if (!victim) {
+    if (victim) {
+      this.stopVoice(victim);
+      start = Math.max(start, victim.endsAt);
+    } else {
       // A transition may already have silenced the entire previous burst.
       start = Math.max(start, context.currentTime + A.ramp);
-      return remaining().length < cap ? start : undefined;
     }
-    this.stopVoice(victim);
-    start = Math.max(start, victim.endsAt);
-    return remaining().length < cap ? start : undefined;
+    let remaining = 0;
+    for (const voice of this.voices) if (voice.endsAt > start) remaining++;
+    return remaining < cap ? start : undefined;
   }
 
   private connect(source: Source, start: number, duration: number, volume: number, priority: number, filter?: BiquadFilterNode, pan = 0): void {
     const context = this.context!;
     const gain = context.createGain();
+    const end = Math.max(start + A.attack + 0.001, start + duration);
     gain.gain.setValueAtTime(0, start);
     gain.gain.linearRampToValueAtTime(volume, start + A.attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
     if (filter) source.connect(filter).connect(gain); else source.connect(gain);
     const bus = priority === 0 ? this.routine! : this.master!;
     let panner: StereoPannerNode | undefined;
@@ -186,7 +222,7 @@ export class Synth {
       panner = context.createStereoPanner(); panner.pan.value = pan;
       gain.connect(panner).connect(bus);
     } else gain.connect(bus);
-    const voice: Voice = { source, gain, filter, panner, priority, startsAt: start, endsAt: start + duration + A.tail };
+    const voice: Voice = { source, gain, filter, panner, priority, startsAt: start, endsAt: end + A.tail };
     this.voices.add(voice);
     source.onended = () => { source.disconnect(); gain.disconnect(); filter?.disconnect(); panner?.disconnect(); this.voices.delete(voice); };
     source.start(start); source.stop(voice.endsAt);
@@ -280,8 +316,8 @@ export class Synth {
 
   private stopVoice(voice: Voice): void {
     const now = this.context!.currentTime;
-    // A delayed note (e.g. the second life chime) may not have started yet:
-    // never schedule its stop before its start.
+    // A delayed note (e.g. the second life chime or lock pip) may not have
+    // started yet: never schedule its stop before its start.
     const from = Math.max(now, voice.startsAt);
     voice.endsAt = Math.min(voice.endsAt, from + A.ramp);
     hold(voice.gain.gain, from); voice.gain.gain.linearRampToValueAtTime(0, voice.endsAt);
@@ -308,7 +344,7 @@ export class Synth {
     this.brakeSource?.stop(); this.brakeSource?.disconnect(); this.brakeFilter?.disconnect(); this.brakeGain?.disconnect();
     this.brakeSource = undefined; this.brakeFilter = undefined; this.brakeGain = undefined;
     this.routine?.disconnect(); this.master?.disconnect(); this.compressor?.disconnect();
-    for (const voice of this.voices) { voice.source.disconnect(); voice.gain.disconnect(); voice.filter?.disconnect(); }
+    for (const voice of this.voices) { voice.source.disconnect(); voice.gain.disconnect(); voice.filter?.disconnect(); voice.panner?.disconnect(); }
     void this.context?.close().catch(() => undefined); this.voices.clear();
     this.context = undefined; this.master = undefined; this.routine = undefined; this.compressor = undefined; this.noiseBuffer = undefined;
     this.engine = undefined; this.engineGain = undefined; this.warning = undefined; this.warningGain = undefined;

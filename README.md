@@ -10,6 +10,26 @@ A compact procedural browser game: breach rotating shields, wear down the centra
 
 The cover is promotional artwork generated with AI; the gameplay screenshot above shows the procedural game. Artwork prompt and provenance: [`docs/COVER.md`](docs/COVER.md).
 
+## Build 0.9.0: anti-camping, fire discipline, and audit fixes
+
+Tuning version **5**. It solves the stationary fire-spam strategy and fixes bugs and hot-path allocations found in an audit of 0.8.0.
+
+**New systems**
+
+- **Weapon heat & overheat.** Each shot adds 0.17 heat (6 rapid shots fill the gauge in 0.70 s). Pausing 0.18 s vents heat rapidly (0.85/s); maxing the gauge locks the weapon for 1.15 s while venting. Shot pitch rises with heat, an arc tracks heat on the ship, and landing a **counter-shot** immediately flushes heat and clears overheat.
+- **Fortress target lock.** Lingering within 68 units of a lagging anchor (1.6 s time constant) builds target lock over 2.5 s (after a 4.5 s onboarding grace on Round 1). Full lock pins a 54-unit strike zone at your position with an unmistakable fixed **1.0 s** converging reticle and 3-pip sonar warning before detonating. Moving out of the zone avoids it cleanly.
+- **Flanking sparks.** Pursuing sparks beyond 110 units that sit inside your forward firing cone (±50°) smoothly curve ±42° to the left or right instead of flying straight down your barrel, herding stationary ships from both sides while respecting their normal turn limits.
+- **Predictive cannon lead (Round 2+).** While tracking and charging before lock, the cannon leads moving targets (0.65 factor, capped at 0.85 s flight time). The final 0.20 s lock stays fixed, rewarding deliberate thrust, brake, or boost dodges.
+- **Impulse boost (`V`).** A 2.2 s cooldown thruster surge (+190 u/s along heading, brief 390 u/s cap decaying back to 260 over 0.32 s) that also vents 0.30 heat when not overheated. No invulnerability frames; disabled while zapped.
+- **Reactor gravity well (Round 2+).** Turns the visual warp grid into physical orbital pull (28 / 40 / 54 u/s² by phase) strictly in the outer band (168–440 units): curves moving ships into orbit and drifts idle ships toward the outer shield ring, while remaining zero inside 168 units so inner-face zaps never drag a stunned ship into the core.
+
+**Audit & bug fixes**
+
+- **Audio voice cap & teardown.** Fixed `sustainedVoices` from 3 to 4 (accounting for the retro-brake loop), disconnected `StereoPannerNode` on graph teardown, and removed per-sound array/sort allocations in `Synth.startTime`.
+- **Simulation-owned reversal warning.** Reversal chevrons and red edge pulse now read `game.reverseWarned` directly instead of a presentation countdown, and death resets reversal warning so respawns never face a surprise flip.
+- **UI & rendering fixes.** Clipped `bloomPass` to the playable arena so bloom no longer bleeds into the bottom footer; prevented posthumous castle kills (`lives === 0`) from overwriting the `GAME OVER` banner; ordered the controls hint demo left-to-right; removed per-bullet gradients, per-frame shake array copies, and hot-path `geometry.ts` arrays.
+- **Corner muzzle wrap.** `Game.fire` now reuses `splitWrappedPath` for exact multi-axis corner wraps, and `resize()` guards against zero-sized viewports.
+
 ## Build 0.8.0: challenge and juice
 
 Tuning version **4**. It builds on 0.7.0 below.
@@ -36,7 +56,7 @@ Tuning version **4**. It builds on 0.7.0 below.
 
 ## Build 0.7.0: the overhaul
 
-Build **0.7.0**, tuning version **3**, gameplay seed **1980**. This revision fixes the bugs found in an external audit of 0.6.0, adds new mechanics that give the boss fight more depth, and upgrades the presentation. It has been compiled, run in a browser and checked with scripted simulation runs. It has **not yet had a full human playtest**.
+Build **0.7.0**, tuning version **3**, gameplay seed **1980**. This revision fixes the bugs found in an external audit of 0.6.0, adds new mechanics that give the boss fight more depth, and upgrades the presentation.
 
 **Bug fixes**
 
@@ -80,7 +100,7 @@ npm run build
 npm run preview
 ```
 
-`dist/` contains the production build for static hosting. GitHub Pages deploys automatically from `main` through `.github/workflows/pages.yml`. The same relative-path build can be zipped with `index.html` at the archive root for itch.io. The development preview remains local to this machine.
+`dist/` contains the production build for static hosting. GitHub Pages deploys automatically from `main` through `.github/workflows/pages.yml`. The same relative-path build can be zipped with `index.html` at the archive root for itch.io.
 
 ## Controls
 
@@ -89,97 +109,54 @@ npm run preview
 | Left / Right | Rotate; simultaneous inputs cancel |
 | Up | Thrust; cut off during the hard zap, 40% while sputtering |
 | C | Retro brake: bleed velocity in any heading |
-| X | Fire; hold to repeat, or tap |
+| V | Impulse boost: short surge along heading and vents weapon heat (2.2 s cooldown) |
+| X | Fire; burst through gaps to avoid overheating |
 | R | Restart the run immediately |
 | M | Toggle sound |
 | H | Replay controls without pausing |
 
-Down, V, and Space are unassigned. Audio unlocks on a gameplay key or pointer gesture. Leaving the page or changing focus suspends simulation, clears input, and silences audio; returning discards elapsed time.
+Down and Space are unassigned. Audio unlocks on a gameplay key or pointer gesture. Leaving the page or changing focus suspends simulation, clears input, and silences audio; returning discards elapsed time.
 
 ## Combat and continuity
 
-The core has eight health. An ordinary hit removes one; a **counter-shot** (any core hit while the cannon is charging or locked) removes two and puts the cannon straight into its 0.65 s recovery without firing. Reactor phases are set by remaining health: intact (8–6), strained (5–3, rings ×1.15) and critical (2–1, rings ×1.3). The last hit triggers one clear, even when several bullets arrive together.
+The core has eight health. An ordinary hit removes one; a **counter-shot** (any core hit while the cannon is charging or locked) removes two, flushes weapon heat to zero, and puts the cannon straight into its 0.65 s recovery without firing. Reactor phases are set by remaining health: intact (8–6), strained (5–3, rings ×1.15) and critical (2–1, rings ×1.3). The last hit triggers one clear, even when several bullets arrive together.
 
 Ring rebound follows the resolved surface normal, away from the contacted material, and preserves tangential motion before enforcing the ship's speed cap. Outer and side faces rebound at the larger of 150 units/s and 65% of the incoming normal speed. Faces whose normal points toward the core rebound at a fixed 28 units/s, so the ship drifts away from the ring instead of being launched into the core. Rings remain solid, including during protection or stun.
 
-A zap lasts 1.2 s: 0.45 s with no thrust or brake, then 0.75 s of sputtering thrusters at 40% authority. Only the first contact stuns. Further contacts still bounce, but cannot stun again until 0.45 s after the stun ends. Shots keep the speed they were fired with: shots fired while zapped stay slow after recovery. Firing cadence stays 0.14 s.
+A zap lasts 1.2 s: 0.45 s with no thrust or brake, then 0.75 s of sputtering thrusters at 40% authority. Boost is disabled while stunned. Only the first contact stuns; further contacts still bounce, but cannot stun again until 0.45 s after the stun ends. Shots keep the speed they were fired with.
 
-Spawn protection prevents lethal damage but does not prevent ring zaps. **The core body, sparks, and enemy orbs still cost a life on unprotected contact.** Zapping itself grants no extra invulnerability and causes no boss or shield damage. A rebound can therefore carry the ship into another hazard. Death, castle clear, and full restart clear stun and its penalties.
+Spawn protection prevents lethal damage (core, sparks, orbs, target-lock blasts) and pauses target-lock acquisition and gravity pull, but does not prevent ring zaps. **The core body, sparks, enemy orbs, and target-lock detonations cost a life on unprotected contact.** Death, castle clear, and full restart clear stun, heat, boost timers, and active strikes.
 
-Start with three lives. Death clears orbs and cannon charge, reattaches sparks, preserves boss/shield damage, and respawns after 0.8 s. Surviving clears 3, 6, 9… award one life up to five. A death earlier in a castle does not disqualify a later living clear; a death in the finishing-hit tick or a finishing bullet during the death beat earns no bonus. Bonuses at five lives are discarded. Final death shows a 2.6 s game-over banner with the round reached, then restarts; a later finishing bullet cannot extend that deadline. Normal castle transitions last 1.4 s, preserve lives, and create a full-health boss and shields.
+Start with three lives. Death clears orbs, strikes, and cannon charge, reattaches sparks, preserves boss/shield damage, and respawns after 0.8 s. Surviving clears 3, 6, 9… award one life up to five. Final death shows a 2.6 s game-over banner with the round reached, then restarts. Normal castle transitions last 1.4 s, preserve lives, and create a full-health boss and shields.
 
 ## Authoritative configuration
 
-Gameplay values live in `src/config.ts`. Distances are logical units; rates use seconds and radians internally.
+Gameplay values live in `src/config.ts` (tuning version **5**, seed **1980**). Distances are logical units; rates use seconds and radians internally.
 
 | System | Delivered configuration |
 | --- | --- |
 | Composition | 960×816; fixed 48-unit HUD, 960×720 arena, 48-unit footer. Uniform letterboxing; DPR capped at 2. Intended minimum viewport 800×680 CSS pixels. |
 | Simulation | 60 Hz; at most five catch-up ticks. Cosmetic delta capped at 0.05 s. Time tolerance 1e-9 s. |
 | Ship | Visible 24×16 triangle, 85% inset collision hull. Fresh-run position (480,620), heading up. Turn 270°/s, thrust 220 units/s², retro brake 300 units/s², speed cap 260 units/s, zero drag. |
-| Derived motion | 180° turn: 0.667 s. Rest to cap: 1.182 s. Counter-thrust stop at cap: 1.182 s / 153.6 units, excluding turn time. Analytical values, not measurements. |
-| Player fire | Normal 620 units/s; zapped 310. Radius 2, trail 8, no ship-velocity inheritance. Interval 0.14 s, press buffer 0.08 s, maximum 64 shots. |
-| Castle | Center (480,360), core radius 22, decorative barrel length 32, core health 8. Ring radii 144/112/80, thickness 10, twelve sectors each, offsets 0°/10°/20°, two health per segment. |
-| Ring rebuild | Entirely destroyed ring waits 0.65 s before rebuilding. Occupied annulus stays dashed/pending and non-solid; leaving starts the full warning again. After 2.2 s of continuous occupation the ring discharges: outward push to at least 160 units/s plus a zap. Boss health is unaffected. |
-| Ring zap | Duration 1.2 s: 0.45 s hard short, then 40% thrust/brake. 0.5× bullet travel speed. Rebound 150 units/s minimum (28 units/s on core-facing faces), restitution 0.65, overall ship cap 260. Re-stun immunity until 0.45 s after the stun ends. |
-| Cannon | Turn 100°/s; charge eligibility within 6° and a clear radius-aware ray. Charge 0.45 s, last 0.20 s locked; recovery 0.65 s. Blocked release visibly discharges and takes full recovery. |
-| Enemy orbs | Speed 240 units/s, radius 7, maximum 16. Straight, no wrapping; shields absorb without damage. |
-| Sparks | Maximum three; 18×14 jagged outline, radius 6, one hit to destroy. Acceleration 150 units/s², turn cap 110°/s, angular acceleration 300°/s². Speed cap follows progression below. |
-| Spark scheduling | First castle 6/9/12 s; later castles and death reattachment 2/4/6 s. Replacements wait at least 3.5 s. Recent replacement minimum waits survive another death. |
-| Detachment safety | Warning at least 0.45 s; defer by 0.5 s if wrapped separation is under 96 units or projected closest approach within 0.75 s is under 48 units. |
-| Respawn | Eight candidates on a 360×260 ellipse. Zero momentum, face the core, 1.2 s protection. Cannon charge inhibited for 1.4 s; spark countdowns pause during the death beat. |
-| Numerical bounds | Sweeps use 0.001-unit distance and 0.000001 tick-fraction tolerances, 0.025-unit separation, up to twelve slide/projection contacts. |
-| Resource limits | 400 particles, 128 transient visual pulses, 16 shake impulses, 16 sounding audio voices including three sustained oscillators. |
+| Player fire & heat | Normal 620 units/s; zapped 310. Radius 2, trail 8. Interval 0.14 s, press buffer 0.08 s, max 64 shots. Heat +0.17/shot, 0.18 s cool delay, 0.85/s cool rate, 1.15 s overheat lockout. |
+| Impulse boost (`V`) | +190 u/s along heading, temporary 390 u/s cap decaying to 260 over 0.32 s, 2.2 s cooldown, vents 0.30 heat (unless overheated). Disabled while stunned; no i-frames. |
+| Target lock | Lagging anchor (τ = 1.6 s), 68-unit camp radius, 2.5 s build, 1.6/s drain, 4.5 s Round 1 grace. Fixed 1.0 s warning, 0.18 s lethal detonation (radius 54), 1.4 s cooldown. |
+| Gravity well | Round 2+; active in outer band 168–440 u (40 u smooth edge fade), 0 inside 168 u; inward pull 28 / 40 / 54 u/s² by reactor phase. Paused during spawn protection. |
+| Castle | Center (480,360), core radius 22, barrel length 32, core health 8. Ring radii 144/112/80, thickness 10, twelve sectors each, offsets 0°/10°/20°, two health per segment. |
+| Ring rebuild | Destroyed ring waits 0.65 s before rebuilding. Occupied annulus stays dashed/pending; after 2.2 s it discharges (outward push ≥ 160 u/s + zap). |
+| Ring zap | Duration 1.2 s: 0.45 s hard short, then 40% thrust/brake. 0.5× bullet travel speed. Rebound 150 u/s min (28 u/s core-facing), restitution 0.65, re-stun immunity 0.45 s after stun. |
+| Cannon | Turn 100°/s; charge within 6° on clear radius-aware ray. Charge 0.45 s, final 0.20 s locked; recovery 0.65 s. Round 2+ leads target (0.65 factor, max 0.85 s flight). Patterns: single, strained 2-shot burst (0.16 s gap), critical 3-way spread (±13°). |
+| Enemy orbs | Speed 240 units/s, radius 7, maximum 24. Straight, no wrapping; shields absorb without damage. |
+| Sparks | 3 (R1–2), 4 (R3–5), 5 (R6+); radius 6, one hit to destroy. Accel 150 u/s², turn cap 110°/s at 300°/s². Flanking arcs ±42° outside 110 u within ±50° of ship nose. |
+| Resource limits | 400 particles, 128 transient pulses, 16 shake impulses, 16 audio voices (4 sustained + up to 12 transients). |
 
-| Round | Outer / middle / inner ring speed | Spark speed cap |
-| --- | --- | --- |
-| 1 | +12 / −16 / +20°/s | 110 units/s |
-| 2 | +12 / −16 / +20°/s | 130 units/s |
-| 3 | +15 / −20 / +25°/s | 130 units/s |
-| 4 | +15 / −20 / +25°/s | 145 units/s |
-| 5 onward | +18 / −24 / +30°/s | 145 units/s |
+| Round | Outer / middle / inner ring speed | Spark speed cap | Sparks |
+| --- | --- | --- | --- |
+| 1 | +12 / −16 / +20°/s | 110 units/s | 3 |
+| 2 | +12 / −16 / +20°/s | 130 units/s | 3 |
+| 3 | +15 / −20 / +25°/s | 130 units/s | 4 |
+| 4 | +15 / −20 / +25°/s | 145 units/s | 4 |
+| 5 | +18 / −24 / +30°/s | 145 units/s | 4 |
+| 6+ | +6%/round (cap ×1.45) | +6 u/s/round (cap 185) | 5 |
 
-Progression never shortens warnings, commitments, recovery, replacement delays, or protection. Ship flight and the eight-health boss remain fixed across rounds.
-
-## Collision and spawn decisions
-
-`src/geometry.ts` shares exact curved-sector queries across bullets, the inset triangular hull, and cannon clearance. Sweeps include rotating boundaries and hull rotation; wrapped movement splits at arena edges. Bullets resolve first contact by time and stable ID; equal-time geometry contacts prefer outer ring then lower sector. Destruction timestamps let later bullets use newly opened gaps while preserving earlier ship contacts. Every accepted shot also sweeps the center-to-muzzle path, preventing a near-wall shot from spawning beyond a shield.
-
-Protected core contact separates and removes inward velocity. Ring contact uses the new rebound response. End-of-tick projection resolves remaining edge overlaps without granting penetration. Rebuilds check the full annulus against the active hull, including while zapped. Sparks/orbs retain their within-tick death/absorption times for chronological contacts. Core destruction and ship death are collected before cleanup, so a final-hit trade counts both once.
-
-`src/spawn.ts` projects attached sparks to their future release positions, then estimates arrival using wrapped distance, inherited tangential speed, acceleration, and the round speed cap. It also estimates cannon aim/inhibit/charge/flight time through shields projected to release. Latest earliest arrival wins; current wrapped separation breaks ties. It consumes no randomness. The prediction assumes a stationary spawn candidate and does not forecast player controls, future bullets, later cannon openings, or delayed rebuilds. Protection and attack scheduling supply the fixed grace periods.
-
-Spark mounts prefer surviving sectors. Replacements reject close or predicted-dangerous mounts, then consider empty bearings; if all fail, they use the farthest bearing. Mount centers sit 12 units outside each ring centerline. These details and the spawn ranking were unspecified in the original handoff. A xorshift32 generator chooses mounts with seed 1980, reset on a fresh run; cosmetic randomness is independent.
-
-## Presentation and audio
-
-| Feedback | Configuration |
-| --- | --- |
-| Drawing | Original palette; 1.5/2/3 line widths, glow width 6 at opacity 0.16. Quarter-resolution blur bloom added back additively (skipped where canvas filters are unsupported). Pre-rendered starfield/nebula backdrop with twinkling stars and a phase-driven reactor glow. Banners for round, phase, castle destroyed and game over. |
-| Thrust/fire | Plume 18 in 0.04 s, settles to 14 over 0.08 s, releases within 0.10 s. Interior engine stretch at most 3%; weapon recovery 0.08 s. Muzzle radius 6→9 over 0.08 s. No routine-fire shake. |
-| Damage/debris | Shield hit 0.09 s, four flecks 0.16 s; break eight fragments 0.28 s at 50–110 units/s plus ring velocity. Core hit 0.16 s. Zap contact accent 0.18 s; electrical frame and countdown follow stun. |
-| Endings | Death fourteen hull-edge pieces within 0.55 s. Castle curved arcs/core facets stagger 0.12 s and clear by 0.65 s; wave radius 180 over 0.45 s. Reconstruction occupies the final 0.20 s of transition. |
-| Shake/hit stop | Break 0.6 units / 0.08 s; death 3 / 0.25 s; castle 5 / 0.35 s. Hard combined cap 5; HUD stays stationary. Death stop 0.05 s; castle 0.07 s; simultaneous trade takes the longer stop. |
-| Clocks | Stun, protection and warnings use simulation time. Cosmetic recovery and hit-stop release use bounded presentation time. Stopped frames discard gameplay backlog and hold current transforms until simulation resumes. |
-| HUD/hints | Core health, round, lives. Hint 4–10 s then 0.25 s fade; H reveal 0.15 s. Three 0.8 s demos. Key travel 2, release 0.10 s. Life gain 1→1.15→1 in 0.25 s; round accent 0.25 s; mute accent 0.15 s. |
-| Audio | Master gain 0.22 into compression; three reused oscillators plus at most thirteen sounding transients. One reusable 1-second generated noise buffer; ±2% cosmetic variation. Ordinary cues reserve four slots. Higher priorities fade lower cues for 8 ms before taking their slots. |
-| Mix | Routine bus ducks to 0.30 over 0.012 s, holds 0.12 s, recovers 0.28 s. Warnings/rewards/blasts bypass ducking. No music or recordings. |
-| Cue durations | Shot 0.045 s; shield hit 0.06; break 0.10; core hit 0.12; zap 0.18; cannon 0.12; blocked fizz 0.08; absorption 0.06; spark pop 0.08; spawn 0.10; life 0.18; death 0.25; castle 0.40. Exact gains/envelopes are in `CONFIG.audio` and `CONFIG.feedback`. |
-| Reduced motion | Disables hit stop, camera shake, key travel, engine/weapon deformation, life scaling, moving demos and victory wave. Electrical brackets hold steady; countdown remains truthful. Particle travel 35%, opacity 0.30 versus normal 0.60. |
-
-The original concave rear notch crossed the specified triangular collision hull. The visible outer triangle is closed, with the notch drawn inside it, preserving honest collision bounds. The core's radius-22 circle likewise exposes its collision extent. These documented visual corrections retain the configured sizes.
-
-## Verification and human review
-
-0.7.0 was typechecked, built and run in Chromium. A development-only `window.__starCastle` handle was used to script these checks:
-
-- a passive ship in a ring lane is never stunned for more than 1.2 s at a time
-- grazing an inner face no longer drifts the ship into the core
-- a shot fired at the edge appears on the far side
-- a counter-shot deals ×2 and shorts the cannon
-- phases trigger at 5 and 2 health
-- camping in a destroyed ring triggers a discharge
-- the brake stops the ship from full speed in 0.87 s
-- game over shows its banner, then the run resets
-
-Firefox was not tested directly. Feel, balance and audio mix still need a human playtest. See `PLAYTEST.md`.
+Progression never shortens warnings, commitments, recovery, replacement delays, target-lock warning, or protection.

@@ -1,35 +1,25 @@
 # Human playtest handoff
 
-Build **0.7.0**, tuning **3**, seed **1980**. See the README's 0.7.0 section for what changed. The implementation is source-reviewed and compiled. Revised runtime behavior and feel are **awaiting human playtest**. This checklist belongs to the human; no automated gameplay or instrumentation is needed.
+Build **0.9.0**, tuning **5**, seed **1980**. See the README's 0.9.0 section for what changed. Runtime behavior and feel for 0.9.0 are **awaiting human playtest**.
 
-This is the original ten-part handoff checklist adapted to the user's new boss-health, ring-zap, and no-scoring requirements. Start with an ordinary uncoached attempt, then try whichever checks arise naturally. No need to force rare trades or complete every round.
+Start with an ordinary uncoached attempt, then try whichever checks arise naturally.
 
-1. **First impression.** Try the arrow/X hints and replay them with H. Is the ship obvious? Does the eight-cell CORE health display explain the objective? Distinguish a fractured segment from an actual opening. The hint should disappear without blocking combat.
-2. **Flight and firing.** Orbit both directions; turn inward, fire, and redirect momentum at close and far distances. Try quick X taps and held fire. Report sluggish turning, lost shots, excessive drift, or whether deliberate aim remains useful compared with spraying.
-3. **Shield truth and zap.** Hit segments twice and shoot through moving gaps. Fly into an intact ring: it should rebound and visibly zap you, not directly remove a life. Up should produce no acceleration/exhaust for two seconds; steering should still work, and new shots should travel at half speed. Try a glancing hit or an inner ring face naturally. Look for penetration, repeated buzzing at one contact, or an unrecoverable trap. Core-body, spark, and orb contact remain lethal without protection.
-4. **Rebuild.** Clear a whole ring. Its dashed warning should be readable, remain pending while the ship occupies the annulus, and restart the full warning after leaving. Check this while zapped if practical. Rebuilding shields must not heal the boss. Note whether holding a rebuild pending becomes a dominant safe tactic.
-5. **Threats.** Watch cannon charge and locked aim, dodge, then counterattack. Kill a spark and use the replacement delay. Repeat with M muted. Report surprise shots, unreadable sparks, unfair wrapped-edge contacts, or warnings concealed by debris/electrical effects. A ring zap offers no new invulnerability against these hazards.
-6. **Health and transitions.** Reach the core with several bullets: one hit should remove one health cell; the eighth should clear the castle. Die between hits: remaining boss health and shield damage should persist. Hold X through respawn, clear a castle, and eventually lose all lives. New castles and fresh runs should refill boss health; stun should clear. A final-hit/death trade must not duplicate the round transition or earn a survival life.
-7. **Lives and progression.** Living clears 3, 6, 9… should award one life, capped at five. Compare rounds 1–5 and later if practical: pursuit and ring speeds alternate increases and then cap. Report overload, passive waiting, boss fights that feel too short/long, or a repetitive safe strategy. There are no points to farm. Say which round you reached if skipping later checks.
-8. **UI and feedback.** Inspect core health, lives, round, controls, mute status, fractures, protection expiry, and pending rebuilds. Look for clear core-hit/zap/death/victory differences. The stun's amber electrical frame and timer should be distinct from cyan protection. After recovery, new shots should be fast and thrust should resume if held. Old slow shots retain their launch speed. Report tiny text, distracting brightness, obscured gaps, or misleading halos.
-9. **Browser and accessibility.** Resize; change focus while holding inputs or while stunned; return; restart with R; mute/unmute. If available, try reduced motion and a different display refresh rate. Stun should pause with the game; holding inputs should not survive focus loss. Reduced motion removes shake/hit stop and moving decoration while retaining static electrical/state cues. Report time jumps, missing audio after a gesture, stretching, or small-window clipping.
-10. **Sustained play.** Play several rounds with sustained firing, zaps, and explosions. Report visible stutter, growing audio volume, lingering debris, or deteriorating responsiveness. No profiler is needed.
+1. **First impression.** Try the arrow / C / V / X hints and replay them with H. Does the demo sweep cleanly left-to-right? Is the ship obvious, and does the eight-cell CORE display explain the objective?
+2. **Flight, brake, and boost.** Orbit both directions; turn inward, burst-fire, brake (`C`), and boost (`V`). Does `V` feel snappy for escaping trouble or snapping to a new angle? Does boosting vent a useful chunk of weapon heat?
+3. **Weapon heat & fire discipline.** Hold `X` continuously: after 6 shots the gun should overheat, vent for 1.15 s, and show `OVERHEAT`. Then try 3–4 shot bursts with short pauses: does the gauge cool smoothly and reward deliberate timing? Check that a counter-shot (`×2`) instantly clears your heat.
+4. **Target lock (anti-camping).** Sit still in one spot (or micro-wiggle in a small box) after Round 1's opening grace. Watch the amber/red scanner brackets tighten around the ship, then pin a crimson strike reticle on the floor for 1.0 s before detonating. Thrust or boost out during the 1.0 s warning—is the telegraph unmistakable both with sound on and with `M` muted? Does moving normally keep the lock away?
+5. **Flanking sparks.** Sit aimed at the castle as sparks detach. Instead of flying straight into your muzzle, do sparks curve smoothly around your firing line to flank from the sides?
+6. **Round 2 escalation (gravity & lead cannon).** Reach Round 2. Feel the subtle orbital pull outside the rings (idle ships drift toward the outer shield; orbiting feels gently assisted). Confirm inner-face ring zaps still never pull you into the core. Watch the cannon lead your orbit—does changing speed with thrust, `C`, or `V` during the 0.20 s lock cleanly dodge it?
+7. **Shield truth, zap, and rebuild.** Hit segments twice, shoot through moving gaps, and fly into an intact ring. Confirm two-stage zap (0.45 s shorted → sputtering), no stun-lock between rings, and ring discharge after camping 2.2 s inside a destroyed ring lane.
+8. **Reactor phases & Round 3+.** Watch strained (5 HP) and critical (2 HP) phases, 2-shot bursts, 3-way spreads, critical ring reversals (confirm reversal warning resets cleanly if you die during one), and Round 3+ cracked-segment healing.
+9. **Transitions & banners.** Die, hold `X` through respawn, clear castles (living clears 3, 6, 9… grant an extra life up to 5), and lose all lives. If an in-flight shot destroys the castle after your final death, confirm the `GAME OVER` banner stays visible.
+10. **Browser, reduced motion, and sustained play.** Resize (including narrow windows), blur/focus while holding keys or stunned, mute/unmute with `M`, restart with `R`, and check reduced-motion mode (no shake/hit-stop/waves; lock reticle, heat arc, and zap cues remain clear). Confirm bloom no longer leaks into the bottom footer.
 
 ## Feedback format
-
-Use one entry per issue:
 
 - **Build/tuning version; browser and approximate window size:**
 - **Round and action:** what you were doing.
 - **Expected / observed:** what you wanted versus what happened.
 - **Feel:** too fast/slow, weak/strong, clear/confusing, easy/hard.
-- **Frequency:** once, sometimes, or reliably; steps if known.
+- **Frequency:** once, sometimes, or reliably.
 - **Priority:** blocks play, affects fairness/readability, or polish preference.
-
-Also report what felt good and should stay. A screenshot plus a short timing/sound observation is useful; an optional clip can clarify elusive collisions. The next changes should target observed behavior, not speculative retuning.
-
-## 0.7.0 additions
-
-11. **Brake and counter-shot.** Use C to stop on a firing lane, then shoot through an alignment. Try shooting the core while the cannon's brackets are closing. Does `COUNTER ×2` feel rewarding, and is it worth the risk? Is the brake too strong (does it make the ship feel floaty-then-sticky)?
-12. **Reactor phases.** Watch the fight change at 5 and 2 health. Is the faster spin readable, and does critical feel like a climax rather than a wall?
-13. **Zap and discharge.** Hit a ring and feel the hard short turn into sputtering thrust. Try to get stuck between rings; you shouldn't stay stunned. Sit in a destroyed ring's lane and watch it charge and discharge.

@@ -50,17 +50,16 @@ function sectorNormal(point: Vec, sector: Sector): Vec {
 }
 function pointSector(point: Vec, sector: Sector): Separation {
   const { inner, outer, start } = sector;
-  const candidates = [
-    closestOnArc(point, inner, start), closestOnArc(point, outer, start),
-    closestOnSegment(point, polar(inner, start), polar(outer, start)),
-    closestOnSegment(point, polar(inner, start + SECTOR_ANGLE), polar(outer, start + SECTOR_ANGLE)),
-  ];
-  let nearest = candidates[0] ?? point;
-  let distance = Infinity;
-  for (const candidate of candidates) {
+  const end = start + SECTOR_ANGLE;
+  let nearest = closestOnArc(point, inner, start);
+  let distance = length(subtract(point, nearest));
+  const check = (candidate: Vec): void => {
     const d = length(subtract(point, candidate));
     if (d < distance) { distance = d; nearest = candidate; }
-  }
+  };
+  check(closestOnArc(point, outer, start));
+  check(closestOnSegment(point, polar(inner, start), polar(outer, start)));
+  check(closestOnSegment(point, polar(inner, end), polar(outer, end)));
   const radius = length(point);
   const inside = radius >= inner && radius <= outer && within(Math.atan2(point.y, point.x), start);
   const normal = distance > 1e-12 ? normalized(inside ? subtract(nearest, point) : subtract(point, nearest)) : sectorNormal(nearest, sector);
@@ -106,54 +105,69 @@ function triangleSector(vertices: readonly Vec[], sector: Sector): Separation {
     if (distance < best.distance) best = { distance, point: obstaclePoint,
       normal: distance > 1e-12 ? normalized(subtract(shipPoint, obstaclePoint)) : sectorNormal(obstaclePoint, sector) };
   };
-  for (const vertex of vertices) {
+  for (let i = 0; i < 3; i++) {
+    const vertex = vertices[i];
+    if (!vertex) continue;
     const candidate = pointSector(vertex, sector);
     if (candidate.distance < best.distance) best = candidate;
   }
   if (best.distance <= 0) return best;
-  for (const a of [sector.start, sector.start + SECTOR_ANGLE]) {
-    for (const r of [sector.inner, sector.outer]) {
-      const corner = polar(r, a);
-      // A sector corner poking into the hull pushes the ship straight away from
-      // that corner. Using the face normal here could point an inner corner's
-      // push at the core while the ship is threading a breach.
-      if (insideTriangle(corner, vertices)) {
-        const centroid = { x: vertices.reduce((sum, v) => sum + v.x, 0) / 3, y: vertices.reduce((sum, v) => sum + v.y, 0) / 3 };
-        const away = subtract(centroid, corner);
-        return { distance: 0, point: corner, normal: length(away) > 1e-9 ? normalized(away) : sectorNormal(corner, sector) };
+  const start = sector.start;
+  const end = start + SECTOR_ANGLE;
+  const c00 = polar(sector.inner, start);
+  const c01 = polar(sector.outer, start);
+  const c10 = polar(sector.inner, end);
+  const c11 = polar(sector.outer, end);
+  // A sector corner poking into the hull pushes the ship straight away from
+  // that corner. Using the face normal here could point an inner corner's
+  // push at the core while the ship is threading a breach.
+  const checkCorner = (corner: Vec): Separation | undefined => {
+    if (!insideTriangle(corner, vertices)) return undefined;
+    const v0 = vertices[0]!; const v1 = vertices[1]!; const v2 = vertices[2]!;
+    const away = { x: (v0.x + v1.x + v2.x) / 3 - corner.x, y: (v0.y + v1.y + v2.y) / 3 - corner.y };
+    return { distance: 0, point: corner, normal: length(away) > 1e-9 ? normalized(away) : sectorNormal(corner, sector) };
+  };
+  const cornerHit = checkCorner(c00) ?? checkCorner(c01) ?? checkCorner(c10) ?? checkCorner(c11);
+  if (cornerHit) return cornerHit;
+
+  const checkRadialEdge = (a: Vec, b: Vec, d: Vec, p: Vec, q: Vec): void => {
+    accept(closestOnSegment(p, a, b), p); accept(closestOnSegment(q, a, b), q);
+    const edge = subtract(q, p); const denominator = cross(d, edge);
+    if (Math.abs(denominator) > 1e-12) {
+      const delta = subtract(p, a);
+      const t = cross(delta, edge) / denominator; const u = cross(delta, d) / denominator;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) { const at = { x: a.x + d.x * t, y: a.y + d.y * t }; accept(at, at); }
+    }
+  };
+  const checkArc = (a: Vec, d: Vec, radius: number, foot: Vec, footLen: number, aa: number, bb: number): void => {
+    if (footLen > 1e-12 && within(Math.atan2(foot.y, foot.x), start)) accept(foot, polar(radius, Math.atan2(foot.y, foot.x)));
+    const cc = dot(a, a) - radius * radius;
+    const discriminant = bb * bb - 4 * aa * cc;
+    if (discriminant >= 0 && aa > 1e-12) {
+      const root = Math.sqrt(discriminant);
+      const t0 = (-bb - root) / (2 * aa);
+      if (t0 >= 0 && t0 <= 1) {
+        const at = { x: a.x + d.x * t0, y: a.y + d.y * t0 };
+        if (within(Math.atan2(at.y, at.x), start)) accept(at, at);
+      }
+      const t1 = (-bb + root) / (2 * aa);
+      if (t1 >= 0 && t1 <= 1) {
+        const at = { x: a.x + d.x * t1, y: a.y + d.y * t1 };
+        if (within(Math.atan2(at.y, at.x), start)) accept(at, at);
       }
     }
-  }
+  };
   for (let i = 0; i < 3; i++) {
     const a = vertices[i]; const b = vertices[(i + 1) % 3];
     if (!a || !b) continue;
     const d = subtract(b, a);
-    for (const angle of [sector.start, sector.start + SECTOR_ANGLE]) {
-      const p = polar(sector.inner, angle); const q = polar(sector.outer, angle);
-      accept(closestOnSegment(p, a, b), p); accept(closestOnSegment(q, a, b), q);
-      const edge = subtract(q, p); const denominator = cross(d, edge);
-      if (Math.abs(denominator) > 1e-12) {
-        const delta = subtract(p, a);
-        const t = cross(delta, edge) / denominator; const u = cross(delta, d) / denominator;
-        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) { const at = { x: a.x + d.x * t, y: a.y + d.y * t }; accept(at, at); }
-      }
-    }
-    for (const radius of [sector.inner, sector.outer]) {
-      for (const angle of [sector.start, sector.start + SECTOR_ANGLE]) {
-        const endpoint = polar(radius, angle); accept(closestOnSegment(endpoint, a, b), endpoint);
-      }
-      const foot = closestOnSegment({ x: 0, y: 0 }, a, b);
-      if (length(foot) > 1e-12 && within(Math.atan2(foot.y, foot.x), sector.start)) accept(foot, polar(radius, Math.atan2(foot.y, foot.x)));
-      const aa = dot(d, d); const bb = 2 * dot(a, d); const cc = dot(a, a) - radius * radius;
-      const discriminant = bb * bb - 4 * aa * cc;
-      if (discriminant >= 0 && aa > 1e-12) {
-        for (const t of [(-bb - Math.sqrt(discriminant)) / (2 * aa), (-bb + Math.sqrt(discriminant)) / (2 * aa)]) {
-          if (t < 0 || t > 1) continue;
-          const at = { x: a.x + d.x * t, y: a.y + d.y * t };
-          if (within(Math.atan2(at.y, at.x), sector.start)) accept(at, at);
-        }
-      }
-    }
+    checkRadialEdge(a, b, d, c00, c01);
+    checkRadialEdge(a, b, d, c10, c11);
+    const foot = closestOnSegment({ x: 0, y: 0 }, a, b);
+    const footLen = length(foot);
+    const aa = dot(d, d); const bb = 2 * dot(a, d);
+    checkArc(a, d, sector.inner, foot, footLen, aa, bb);
+    checkArc(a, d, sector.outer, foot, footLen, aa, bb);
   }
   return best;
 }
@@ -232,7 +246,16 @@ export function sweepCastle(rings: readonly Ring[], from: Pose, to: Pose, radius
   return best;
 }
 
-// This same radius-aware query is the Phase 3 cannon's static clearance check.
+/** Shared cannon muzzle-to-arena-border ray for firing and spawn prediction. */
+export function cannonRay(angle: number): { from: Vec; to: Vec } {
+  const dx = Math.cos(angle); const dy = Math.sin(angle);
+  const from = { x: CONFIG.castle.x + dx * CONFIG.castle.barrelLength, y: CONFIG.castle.y + dy * CONFIG.castle.barrelLength };
+  const xDistance = dx > 1e-12 ? (CONFIG.arena.width - from.x) / dx : dx < -1e-12 ? -from.x / dx : Infinity;
+  const yDistance = dy > 1e-12 ? (CONFIG.arena.height - from.y) / dy : dy < -1e-12 ? -from.y / dy : Infinity;
+  const distance = Math.min(xDistance, yDistance);
+  return { from, to: { x: from.x + dx * distance, y: from.y + dy * distance } };
+}
+
 export function clearCastleRay(rings: readonly Ring[], from: Vec, to: Vec, radius: number): boolean {
   return !sweepCastle(rings, { ...from, angle: 0 }, { ...to, angle: 0 }, radius, 1, 1, false);
 }
@@ -269,11 +292,10 @@ export function hullSeparationDistance(pose: Pose, rings: readonly Ring[], conta
 /** Fraction of a straight path for which a non-wrapping projectile is in arena. */
 export function arenaExitTime(from: Vec, to: Vec): number {
   let end = 1;
-  for (const [a, b, size] of [[from.x, to.x, CONFIG.arena.width], [from.y, to.y, CONFIG.arena.height]]) {
-    if (a === undefined || b === undefined || size === undefined) continue;
-    if (b < 0 && b < a) end = Math.min(end, -a / (b - a));
-    if (b > size && b > a) end = Math.min(end, (size - a) / (b - a));
-  }
+  if (to.x < 0 && to.x < from.x) end = Math.min(end, -from.x / (to.x - from.x));
+  if (to.x > CONFIG.arena.width && to.x > from.x) end = Math.min(end, (CONFIG.arena.width - from.x) / (to.x - from.x));
+  if (to.y < 0 && to.y < from.y) end = Math.min(end, -from.y / (to.y - from.y));
+  if (to.y > CONFIG.arena.height && to.y > from.y) end = Math.min(end, (CONFIG.arena.height - from.y) / (to.y - from.y));
   return Math.max(0, end);
 }
 
@@ -309,10 +331,13 @@ export function sweepHullCircle(from: Pose, to: Pose, circleFrom: Vec, circleTo:
 export interface WrappedPiece { from: Pose; to: Pose; start: number; end: number; }
 export function splitWrappedPath(from: Pose, to: Pose): WrappedPiece[] {
   const cuts = [0, 1];
-  for (const [start, end, size] of [[from.x, to.x, CONFIG.arena.width], [from.y, to.y, CONFIG.arena.height]]) {
-    if (start === undefined || end === undefined || size === undefined || start === end) continue;
-    if (end < 0) cuts.push((0 - start) / (end - start));
-    if (end >= size) cuts.push((size - start) / (end - start));
+  if (from.x !== to.x) {
+    if (to.x < 0) cuts.push((0 - from.x) / (to.x - from.x));
+    if (to.x >= CONFIG.arena.width) cuts.push((CONFIG.arena.width - from.x) / (to.x - from.x));
+  }
+  if (from.y !== to.y) {
+    if (to.y < 0) cuts.push((0 - from.y) / (to.y - from.y));
+    if (to.y >= CONFIG.arena.height) cuts.push((CONFIG.arena.height - from.y) / (to.y - from.y));
   }
   cuts.sort((a, b) => a - b);
   const pieces: WrappedPiece[] = [];

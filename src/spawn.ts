@@ -1,5 +1,5 @@
 import { CONFIG, TAU } from './config';
-import { clearCastleRay } from './geometry';
+import { cannonRay, clearCastleRay } from './geometry';
 import { angleDelta, wrap, wrappedDelta } from './math';
 import type { Pose, Vec } from './math';
 import type { Ring } from './game';
@@ -20,7 +20,7 @@ function travelTime(distance: number, initialSpeed: number, cap: number): number
   return rampTime + (distance - rampDistance) / cap;
 }
 
-// Called only after death/round cleanup: no orbs, and every spark is attached.
+// Called only after death/round cleanup: no orbs or strikes, and every spark is attached.
 // This bounded runtime query predicts threats; it never advances the game or RNG.
 export function safestSpawn(rings: readonly Ring[], threats: Threats): Pose {
   let best: Pose = { x: CONFIG.ship.spawnX, y: CONFIG.ship.spawnY, angle: CONFIG.ship.spawnAngle };
@@ -51,16 +51,10 @@ export function safestSpawn(rings: readonly Ring[], threats: Threats): Pose {
       const angle = wrap(ring.angle + ring.speed * releaseTime, TAU);
       return { ...ring, angle, previousAngle: angle };
     });
-    // Ellipse bearings differ from the actual ray angle at diagonal positions.
-    const rayAngle = aim;
-    const dx = Math.cos(rayAngle); const dy = Math.sin(rayAngle);
-    const from = { x: CONFIG.castle.x + dx * CONFIG.castle.barrelLength, y: CONFIG.castle.y + dy * CONFIG.castle.barrelLength };
-    const tx = Math.abs(dx) > 1e-12 ? ((dx > 0 ? CONFIG.arena.width : 0) - from.x) / dx : Infinity;
-    const ty = Math.abs(dy) > 1e-12 ? ((dy > 0 ? CONFIG.arena.height : 0) - from.y) / dy : Infinity;
-    const to = { x: from.x + dx * Math.min(tx, ty), y: from.y + dy * Math.min(tx, ty) };
-    if (clearCastleRay(futureRings, from, to, CONFIG.cannon.orbRadius)) {
+    const ray = cannonRay(aim);
+    if (clearCastleRay(futureRings, ray.from, ray.to, CONFIG.cannon.orbRadius)) {
       // Orbs do not wrap, so their travel uses direct distance.
-      arrival = Math.min(arrival, releaseTime + Math.max(0, Math.hypot(candidate.x - from.x, candidate.y - from.y) - hullRadius - CONFIG.cannon.orbRadius) / CONFIG.cannon.orbSpeed);
+      arrival = Math.min(arrival, releaseTime + Math.max(0, Math.hypot(candidate.x - ray.from.x, candidate.y - ray.from.y) - hullRadius - CONFIG.cannon.orbRadius) / CONFIG.cannon.orbSpeed);
     }
     if (arrival > bestArrival + CONFIG.simulation.timerEpsilon
       || (Math.abs(arrival - bestArrival) <= CONFIG.simulation.timerEpsilon && nearest > bestSeparation)) {
