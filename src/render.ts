@@ -133,6 +133,9 @@ export class Renderer {
       else if (event.type === 'phase-charge') g.impulse(CONFIG.castle.x, CONFIG.castle.y, -220, 240);
       else if (event.type === 'phase-fire') g.impulse(event.x, event.y, 320, 210);
       else if (event.type === 'blob-pierce') g.impulse(event.x, event.y, 260, 150);
+      else if (event.type === 'blob-hit') g.impulse(event.x, event.y, 130, 95);
+      else if (event.type === 'blob-kill') g.impulse(event.x, event.y, 340, 210);
+      else if (event.type === 'ricochet-hit') g.impulse(event.x, event.y, 45, 55);
       else if (event.type === 'cannon-fire') g.impulse(event.x, event.y, 260, 170);
       else if (event.type === 'death') g.impulse(event.x, event.y, 380, 220);
       else if (event.type === 'zap' || event.type === 'discharge') g.impulse(event.x, event.y, 110, 90);
@@ -239,6 +242,30 @@ export class Renderer {
           const angle = i * TAU / 6 + Math.random() * 0.4;
           const speed = 40 + Math.random() * 55;
           this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.24, color: PALETTE.phase, size: 2.5, angle, spin: 0 });
+        }
+      } else if (event.type === 'blob-hit') {
+        this.pulse(event.x, event.y, 0.14, 4, 18, PALETTE.warning);
+        for (let i = 0; i < 4; i++) {
+          const angle = Math.random() * TAU;
+          const speed = 60 + Math.random() * 85;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.18, color: i % 2 === 0 ? PALETTE.phase : PALETTE.warning, size: 2.5, angle, spin: 0 });
+        }
+      } else if (event.type === 'blob-kill') {
+        this.pulse(event.x, event.y, 0.36, CONFIG.phaseBlob.radius * 0.7, CONFIG.phaseBlob.radius + 36, PALETTE.phase, true);
+        this.pulse(event.x, event.y, 0.24, 6, 28, PALETTE.warning);
+        this.shake(1.8, 0.16);
+        this.screenFlash(PALETTE.phase, 0.07, 0.45);
+        for (let i = 0; i < 14; i++) {
+          const angle = i * TAU / 14 + (Math.random() - 0.5) * 0.3;
+          const speed = 65 + Math.random() * 145;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.28 + Math.random() * 0.16, color: i % 3 === 0 ? '#FFF2D2' : i % 2 === 0 ? PALETTE.phase : PALETTE.warning, size: 3.2, angle, spin: 0 });
+        }
+      } else if (event.type === 'ricochet-hit') {
+        this.pulse(event.x, event.y, 0.11, 3, 12, PALETTE.warning);
+        for (let i = 0; i < 2; i++) {
+          const angle = Math.random() * TAU;
+          const speed = 55 + Math.random() * 75;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.14, color: PALETTE.warning, size: 2, angle, spin: 0 });
         }
       } else if (event.type === 'cannon-lock' && game) {
         const a = game.threats.cannon.angle;
@@ -578,6 +605,19 @@ export class Renderer {
     for (const shot of game.shots) {
       const x = shot.previousX + (shot.x - shot.previousX) * alpha;
       const y = shot.previousY + (shot.y - shot.previousY) * alpha;
+      if (shot.ricochet) {
+        const lifeFade = Math.max(0.2, Math.min(1, shot.life / CONFIG.ricochet.lifetime));
+        const trail = CONFIG.bullet.trail * 1.15 * lifeFade;
+        const tx = x - Math.cos(shot.angle) * trail;
+        const ty = y - Math.sin(shot.angle) * trail;
+        c.strokeStyle = PALETTE.warning; c.globalAlpha = 0.4 * lifeFade; c.lineWidth = 3.2;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke();
+        c.strokeStyle = '#FFF4D6'; c.globalAlpha = 0.95 * lifeFade; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(x, y); c.lineTo((x + tx) * 0.5, (y + ty) * 0.5); c.stroke();
+        c.globalAlpha = lifeFade; c.fillStyle = '#FFF7E0';
+        c.beginPath(); c.arc(x, y, CONFIG.bullet.radius * 0.85, 0, TAU); c.fill();
+        continue;
+      }
       const slow = Math.hypot(shot.vx, shot.vy) < CONFIG.bullet.speed * 0.75;
       const trail = CONFIG.bullet.trail * (slow ? 0.8 : 1.8);
       const tx = x - Math.cos(shot.angle) * trail;
@@ -687,7 +727,7 @@ export class Renderer {
     c.restore();
   }
 
-  /** Render slow, space-warping, barrier-piercing homing energy blobs. */
+  /** Render space-warping, barrier-piercing homing energy blobs. */
   private drawPhaseBlobs(game: Game, alpha: number, reducedMotion: boolean): void {
     if (!game.castleAlive || game.threats.blobs.length === 0) return;
     const c = this.ctx;
@@ -697,42 +737,55 @@ export class Renderer {
       const pose = blobAt(blob, alpha);
       const remaining = Math.max(0, CONFIG.phaseBlob.lifetime - blob.age);
       const fade = remaining < 0.8 ? Math.max(0.2, remaining / 0.8) : 1;
-      const scale = remaining < 0.8 ? 0.65 + 0.35 * fade : 1;
+      const hpRatio = Math.max(0, Math.min(1, blob.hp / CONFIG.phaseBlob.hp));
+      const damage = 1 - hpRatio;
+      const speedRatio = Math.min(1.2, Math.hypot(blob.vx, blob.vy) / CONFIG.phaseBlob.speed);
+      const scale = (remaining < 0.8 ? 0.65 + 0.35 * fade : 1) * (0.86 + 0.14 * hpRatio);
       c.save(); c.translate(pose.x, pose.y); c.scale(scale, scale);
 
-      // Trailing space-warp wake rings behind the slow homing blob.
-      const backX = -Math.cos(pose.angle); const backY = -Math.sin(pose.angle);
-      for (let i = 1; i <= 2; i++) {
-        const lag = i * 11;
-        c.globalAlpha = (0.28 / i) * fade;
-        c.beginPath(); c.arc(backX * lag, backY * lag, R + 3 + i * 3, 0, TAU);
-        this.stroke(PALETTE.phase, 1.5, false);
+      // Trailing space-warp wake rings scale with current velocity so knockback and drag are visible.
+      const speed = Math.hypot(blob.vx, blob.vy);
+      if (speed > 20) {
+        const backX = -blob.vx / speed; const backY = -blob.vy / speed;
+        for (let i = 1; i <= 2; i++) {
+          const lag = i * (5 + 8 * speedRatio);
+          c.globalAlpha = (0.28 / i) * fade * Math.min(1, speedRatio + 0.2);
+          c.beginPath(); c.arc(backX * lag, backY * lag, R + 3 + i * 3, 0, TAU);
+          this.stroke(PALETTE.phase, 1.5, false);
+        }
       }
 
       // Outer distortion halo.
-      c.globalAlpha = 0.22 * fade;
+      c.globalAlpha = (0.22 + damage * 0.1) * fade;
       const halo = c.createRadialGradient(0, 0, R * 0.4, 0, 0, R + 14);
       halo.addColorStop(0, 'rgba(217, 107, 255, 0.75)');
       halo.addColorStop(0.55, 'rgba(255, 120, 79, 0.3)');
       halo.addColorStop(1, 'rgba(217, 107, 255, 0)');
       c.fillStyle = halo; c.beginPath(); c.arc(0, 0, R + 14, 0, TAU); c.fill();
 
-      // Main warbly energy membrane.
+      // Main warbly energy membrane (destabilizes more as shots chip it down).
       c.globalAlpha = fade;
-      this.traceWarble(R, blob.id * 2.1, t, reducedMotion ? 1.0 : 2.8);
+      this.traceWarble(R, blob.id * 2.1, t * (1 + damage * 0.45), reducedMotion ? 1.0 : 2.6 + damage * 1.4);
       const fill = c.createRadialGradient(0, 0, 1, 0, 0, R + 2);
       fill.addColorStop(0, '#FFF2D2');
       fill.addColorStop(0.42, PALETTE.hostile);
       fill.addColorStop(0.85, PALETTE.phase);
       fill.addColorStop(1, 'rgba(217, 107, 255, 0.3)');
       c.fillStyle = fill; c.fill();
-      this.stroke(PALETTE.phase, CONFIG.feedback.silhouetteStroke);
+      this.stroke(damage > 0.5 ? PALETTE.warning : PALETTE.phase, CONFIG.feedback.silhouetteStroke);
 
       // Counter-phase inner wobble ring + forward-leaning bright nucleus showing hunt bearing.
       this.traceWarble(R * 0.56, blob.id * 3.7 + 4, -t * 1.2, reducedMotion ? 0.5 : 1.5);
       this.stroke(PALETTE.warning, CONFIG.feedback.secondaryStroke, false);
       c.fillStyle = '#FFF7E0';
       c.beginPath(); c.arc(Math.cos(pose.angle) * 2.5, Math.sin(pose.angle) * 2.5, 3.5, 0, TAU); c.fill();
+
+      // Once damaged by gunfire, show a crisp remaining-integrity arc around the blob.
+      if (blob.hp < CONFIG.phaseBlob.hp && blob.hp > 0) {
+        c.globalAlpha = 0.85 * fade;
+        c.beginPath(); c.arc(0, 0, R + 6, -Math.PI / 2, -Math.PI / 2 + TAU * hpRatio);
+        this.stroke(hpRatio <= 0.35 ? PALETTE.warning : '#FFF2D2', 1.8, false);
+      }
       c.restore();
     }
   }

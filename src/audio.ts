@@ -150,6 +150,23 @@ export class Synth {
       if (event.type === 'blob-dissipate') {
         this.tone(360, 120, A.absorbDuration * 1.8, A.absorbGain * 1.4, 'sine', 0, 0, panFor(event.x));
       }
+      if (event.type === 'blob-hit') {
+        const pan = panFor(event.x);
+        const damage = 1 - Math.max(0, Math.min(1, event.hp / CONFIG.phaseBlob.hp));
+        const base = 240 + damage * 220;
+        this.tone(base, base * 0.55, A.blobHitDuration, A.blobHitGain, 'triangle', 1, 0, pan);
+        this.tone(base * 1.6, base * 0.9, A.blobHitDuration * 0.75, A.blobHitGain * 0.55, 'sine', 0, 0, pan);
+      }
+      if (event.type === 'blob-kill' && !died && !castleKill) {
+        const pan = panFor(event.x);
+        this.tone(420, 95, A.blobKillDuration, A.blobKillGain, 'triangle', 2, 0, pan);
+        this.tone(860, 1320, A.blobKillDuration * 0.55, A.blobKillGain * 0.65, 'sine', 2, 0.015, pan);
+        this.noise(3400, 380, A.blobKillDuration * 0.85, A.blobKillGain * 0.55, 2, pan);
+        this.duck();
+      }
+      if (event.type === 'ricochet-hit') {
+        this.tone(1750, 980, A.ricochetDuration, A.ricochetGain, 'sine', 0, 0, panFor(event.x));
+      }
       if (event.type === 'cannon-charge') {
         // Shotgun pump-action rack BACK: crisp mechanical metallic slide.
         this.noise(4800, 1400, A.cannonRackDuration, A.cannonRackGain * 0.85, 1);

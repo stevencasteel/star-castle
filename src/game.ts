@@ -5,7 +5,7 @@ import type { Pose, Vec } from './math';
 import { arenaExitTime, hullOverlapsAnnulus, hullSeparationDistance, sectorAlive, splitWrappedPath, sweepCastle, sweepCircles, sweepHullCircle } from './geometry';
 import type { Contact } from './geometry';
 import { Threats, sparkAt, orbAt, blobAt } from './threats';
-import type { Spark } from './threats';
+import type { PhaseBlob, Spark } from './threats';
 import { safestSpawn } from './spawn';
 
 export interface Ship extends Pose {
@@ -15,7 +15,8 @@ export interface Ship extends Pose {
 }
 export interface Shot {
   id: number; x: number; y: number; previousX: number; previousY: number;
-  vx: number; vy: number; angle: number;
+  vx: number; vy: number; angle: number; ricochet: boolean; life: number;
+  ignore?: { ring: number; sector: number };
 }
 export interface Segment { hp: number; destroyedAt: number; lastHit: number; }
 export interface Ring {
@@ -28,7 +29,8 @@ export type GameEvent =
   | { type: 'boost'; x: number; y: number; angle: number }
   | { type: 'phase-charge'; angle: number }
   | { type: 'phase-fire'; x: number; y: number; angle: number }
-  | { type: 'phase-absorb' | 'blob-dissipate'; x: number; y: number }
+  | { type: 'phase-absorb' | 'blob-dissipate' | 'blob-kill' | 'ricochet-hit'; x: number; y: number }
+  | { type: 'blob-hit'; x: number; y: number; hp: number }
   | { type: 'blob-pierce'; ring: number; x: number; y: number }
   | { type: 'reset' | 'spawn' | 'clear-input' }
   | ({ type: 'shield-hit' | 'segment-break'; ring: number; sector: number; tangentialX: number; tangentialY: number; siphoned: boolean } & Impact)
@@ -47,7 +49,7 @@ export type GameEvent =
   | { type: 'orb-absorbed' | 'spark-warning' | 'spark-detach' | 'spark-kill'; x: number; y: number }
   | { type: 'death'; x: number; y: number; angle: number; lifeIndex: number }
   | { type: 'castle-kill'; arcs: { radius: number; angle: number; speed: number; ring: number }[] };
-interface ShotHit extends Contact { spark?: Spark; }
+interface ShotHit extends Contact { spark?: Spark; blob?: PhaseBlob; }
 interface ShotCandidate { shot: Shot; hit: ShotHit; }
 
 /** Thrust/brake authority while zapped: none during the hard short, partial while sputtering. */
@@ -142,11 +144,12 @@ export class Game {
       for (const segment of ring.segments) segment.destroyedAt = segment.hp > 0 ? Infinity : -Infinity;
     }
     this.threats.advanceSparks(dt, this.rings, this.ship, this.playable);
+    this.threats.advanceBlobs(dt, this.rings, this.ship, this.playable, this.events);
     // Existing bullets resolve chronologically. Destruction timestamps then let
-    // the ship sweep see which arcs still existed at the moment of contact.
+    // the ship sweep see which arcs, sparks, and blobs still existed at contact.
     this.advanceShots(dt);
     this.threats.advanceOrbs(dt, this.rings);
-    this.threats.advancePhase(dt, this.rings, this.ship, this.playable, this.events);
+    this.threats.advancePhaseLauncher(dt, this.ship, this.playable, this.events);
     let died = false;
     if (this.playable) {
       died = this.moveShip(dt, input);
@@ -333,14 +336,14 @@ export class Game {
     };
     for (const spark of this.threats.sparks) check((t) => sparkAt(spark, t), CONFIG.spark.radius, 0, spark.killedAt);
     for (const orb of this.threats.orbs) check((t) => orbAt(orb, t), CONFIG.cannon.orbRadius, 0, orb.expiresAt);
-    for (const blob of this.threats.blobs) check((t) => blobAt(blob, t), CONFIG.phaseBlob.radius, 0, blob.expiresAt);
+    for (const blob of this.threats.blobs) check((t) => blobAt(blob, t), CONFIG.phaseBlob.radius, 0, Math.min(blob.expiresAt, blob.killedAt));
     return first;
   }
 
-  private projectileContact(from: Pose, to: Pose, timeStart: number, timeEnd: number): ShotHit | undefined {
-    let best: ShotHit | undefined = sweepCastle(this.rings, from, to, CONFIG.bullet.radius, timeStart, timeEnd);
+  private projectileContact(from: Pose, to: Pose, timeStart: number, timeEnd: number, ignore?: { ring: number; sector: number }): ShotHit | undefined {
+    let best: ShotHit | undefined = sweepCastle(this.rings, from, to, CONFIG.bullet.radius, timeStart, timeEnd, true, ignore);
     for (const spark of this.threats.sparks) {
-      if (spark.killedAt <= timeStart) continue;
+      if (spark.killedAt <= timeStart || (ignore && ignore.ring === -1 && ignore.sector === spark.id)) continue;
       const aliveFraction = timeEnd > timeStart ? Math.min(1, (spark.killedAt - timeStart) / (timeEnd - timeStart)) : 1;
       const until = Math.min(aliveFraction, best?.time ?? 1);
       const a = sparkAt(spark, timeStart); const b = sparkAt(spark, mix(timeStart, timeEnd, until));
@@ -358,14 +361,32 @@ export class Game {
         best = { time, normal, point: { x: centerX + normal.x * CONFIG.spark.radius, y: centerY + normal.y * CONFIG.spark.radius }, distance: 0, ring: -1, sector: spark.id, spark };
       }
     }
+    for (const blob of this.threats.blobs) {
+      const aliveUntil = Math.min(blob.expiresAt, blob.killedAt);
+      if (aliveUntil <= timeStart || (ignore && ignore.ring === -2 && ignore.sector === blob.id)) continue;
+      const aliveFraction = timeEnd > timeStart ? Math.min(1, (aliveUntil - timeStart) / (timeEnd - timeStart)) : 1;
+      const until = Math.min(aliveFraction, best?.time ?? 1);
+      const a = blobAt(blob, timeStart); const b = blobAt(blob, mix(timeStart, timeEnd, until));
+      const bulletEnd = { x: mix(from.x, to.x, until), y: mix(from.y, to.y, until) };
+      const hit = sweepCircles(from, bulletEnd, a, b, CONFIG.bullet.radius + CONFIG.phaseBlob.radius);
+      if (hit === undefined) continue;
+      const time = hit * until;
+      if (mix(timeStart, timeEnd, time) >= aliveUntil || (best && time >= best.time - CONFIG.collision.timeEpsilon)) continue;
+      const x = mix(from.x, to.x, time); const y = mix(from.y, to.y, time);
+      const centerX = mix(a.x, b.x, hit); const centerY = mix(a.y, b.y, hit);
+      const distance = Math.hypot(x - centerX, y - centerY) || 1;
+      const normal = { x: (x - centerX) / distance, y: (y - centerY) / distance };
+      best = { time, normal, point: { x: centerX + normal.x * CONFIG.phaseBlob.radius, y: centerY + normal.y * CONFIG.phaseBlob.radius }, distance: 0, ring: -2, sector: blob.id, blob };
+    }
     return best;
   }
-  private shotContact(shot: Shot, start = 0): ShotHit | undefined {
-    const end = arenaExitTime({ x: shot.previousX, y: shot.previousY }, shot);
+  private shotContact(shot: Shot, dt: number, start = 0): ShotHit | undefined {
+    const lifeEnd = shot.ricochet ? Math.min(1, Math.max(0, shot.life / dt)) : 1;
+    const end = Math.min(arenaExitTime({ x: shot.previousX, y: shot.previousY }, shot), lifeEnd);
     if (start > end) return undefined;
     const from = { x: mix(shot.previousX, shot.x, start), y: mix(shot.previousY, shot.y, start), angle: shot.angle };
     const to = { x: mix(shot.previousX, shot.x, end), y: mix(shot.previousY, shot.y, end), angle: shot.angle };
-    const hit = this.projectileContact(from, to, start, end);
+    const hit = this.projectileContact(from, to, start, end, shot.ignore);
     return hit ? { ...hit, time: mix(start, end, hit.time) } : undefined;
   }
   private advanceShots(dt: number): void {
@@ -373,23 +394,30 @@ export class Game {
     for (const shot of this.shots) {
       shot.previousX = shot.x; shot.previousY = shot.y;
       shot.x += shot.vx * dt; shot.y += shot.vy * dt;
-      const hit = this.shotContact(shot); if (hit) queue.push({ shot, hit });
+      const hit = this.shotContact(shot, dt); if (hit) queue.push({ shot, hit });
     }
     const consumed = new Set<number>();
+    const spawned: Shot[] = [];
     while (queue.length > 0) {
       queue.sort((a, b) => a.hit.time - b.hit.time || a.shot.id - b.shot.id);
       const next = queue.shift(); if (!next) break;
       const ring = this.rings[next.hit.ring];
-      if ((ring && !sectorAlive(ring, next.hit.sector, next.hit.time)) || (next.hit.spark && next.hit.spark.killedAt <= next.hit.time)) {
-        // An earlier bullet opened this sector. Continue this bullet's remaining
-        // path instead of consuming it at geometry that no longer exists.
-        const hit = this.shotContact(next.shot, Math.min(1, next.hit.time + CONFIG.collision.timeEpsilon));
+      if ((ring && !sectorAlive(ring, next.hit.sector, next.hit.time))
+        || (next.hit.spark && next.hit.spark.killedAt <= next.hit.time)
+        || (next.hit.blob && next.hit.blob.killedAt <= next.hit.time)) {
+        // An earlier bullet opened this sector or killed this target. Continue
+        // this bullet's remaining path instead of consuming it at stale geometry.
+        const hit = this.shotContact(next.shot, dt, Math.min(1, next.hit.time + CONFIG.collision.timeEpsilon));
         if (hit) queue.push({ shot: next.shot, hit });
         continue;
       }
-      this.impact(next.hit, next.shot.vx, next.shot.vy); consumed.add(next.shot.id);
+      this.impact(next.hit, next.shot.vx, next.shot.vy, next.shot.ricochet, spawned); consumed.add(next.shot.id);
     }
-    this.shots = this.shots.filter((shot) => !consumed.has(shot.id) && shot.x >= 0 && shot.x <= CONFIG.arena.width && shot.y >= 0 && shot.y <= CONFIG.arena.height);
+    for (const shot of this.shots) if (shot.ricochet) shot.life -= dt;
+    this.shots = this.shots.filter((shot) => !consumed.has(shot.id)
+      && (!shot.ricochet || shot.life > CONFIG.simulation.timerEpsilon)
+      && shot.x >= 0 && shot.x <= CONFIG.arena.width && shot.y >= 0 && shot.y <= CONFIG.arena.height);
+    for (const shot of spawned) this.shots.push(shot);
   }
   private fire(dt: number, input: InputSnapshot): void {
     const ship = this.ship;
@@ -417,15 +445,62 @@ export class Game {
       x = piece.to.x; y = piece.to.y;
     }
     this.events.push({ type: 'fire', x, y, angle: ship.angle });
-    if (hit) this.impact({ ...hit, time: 1 }, vx, vy);
-    else this.shots.push({ id: this.nextShot++, x, y, previousX: x, previousY: y, vx, vy, angle: ship.angle });
+    if (hit) this.impact({ ...hit, time: 1 }, vx, vy, false, this.shots);
+    else this.shots.push({ id: this.nextShot++, x, y, previousX: x, previousY: y, vx, vy, angle: ship.angle, ricochet: false, life: Infinity });
     this.cooldown = CONFIG.bullet.interval + remainder; this.bufferedFire = -1;
   }
-  private impact(hit: ShotHit, vx: number, vy: number): void {
+  private spawnRicochets(hit: ShotHit, vx: number, vy: number, out: Shot[]): void {
+    const count = CONFIG.ricochet.count;
+    if (count <= 0) return;
+    const nx = hit.normal.x; const ny = hit.normal.y;
+    const sx = hit.point.x + nx * CONFIG.ricochet.offset;
+    const sy = hit.point.y + ny * CONFIG.ricochet.offset;
+    if (sx < 0 || sx > CONFIG.arena.width || sy < 0 || sy > CONFIG.arena.height) return;
+    const speed = Math.hypot(vx, vy) || 1;
+    const dx = vx / speed; const dy = vy / speed;
+    const dot = dx * nx + dy * ny;
+    const normalAngle = Math.atan2(ny, nx);
+    // Specular reflection off the surface normal, falling back to outward normal if hit from behind.
+    const baseAngle = dot < 0 ? Math.atan2(dy - 2 * dot * ny, dx - 2 * dot * nx) : normalAngle;
+    const maxRel = Math.PI / 2 - 0.15;
+    const ignore = { ring: hit.ring, sector: hit.sector };
+    for (let i = 0; i < count; i++) {
+      if (this.shots.length + out.length >= CONFIG.limits.playerShots) break;
+      const fan = count > 1 ? ((i / (count - 1)) * 2 - 1) * CONFIG.ricochet.spread : 0;
+      const rel = Math.max(-maxRel, Math.min(maxRel, angleDelta(normalAngle, baseAngle + fan)));
+      const angle = wrap(normalAngle + rel, TAU);
+      out.push({
+        id: this.nextShot++, x: sx, y: sy, previousX: sx, previousY: sy,
+        vx: Math.cos(angle) * CONFIG.ricochet.speed, vy: Math.sin(angle) * CONFIG.ricochet.speed,
+        angle, ricochet: true, life: CONFIG.ricochet.lifetime, ignore,
+      });
+    }
+  }
+  private impact(hit: ShotHit, vx: number, vy: number, isRicochet: boolean, spawned: Shot[]): void {
+    if (hit.blob) {
+      if (Number.isFinite(hit.blob.killedAt)) return;
+      const len = Math.hypot(vx, vy) || 1;
+      const scale = isRicochet ? 0.5 : 1;
+      hit.blob.vx += (vx / len) * CONFIG.phaseBlob.hitImpulse * scale;
+      hit.blob.vy += (vy / len) * CONFIG.phaseBlob.hitImpulse * scale;
+      hit.blob.targetSpeed = Math.max(CONFIG.phaseBlob.minSpeed, hit.blob.targetSpeed - CONFIG.phaseBlob.hitSlow * scale);
+      hit.blob.hp--;
+      if (hit.blob.hp <= 0) {
+        hit.blob.killedAt = hit.time;
+        this.events.push({ type: 'blob-kill', x: hit.point.x, y: hit.point.y });
+      } else {
+        this.events.push({ type: 'blob-hit', x: hit.point.x, y: hit.point.y, hp: hit.blob.hp });
+      }
+      if (isRicochet) this.events.push({ type: 'ricochet-hit', x: hit.point.x, y: hit.point.y });
+      else this.spawnRicochets(hit, vx, vy, spawned);
+      return;
+    }
     if (hit.spark) {
       if (Number.isFinite(hit.spark.killedAt)) return;
       hit.spark.killedAt = hit.time;
       this.events.push({ type: 'spark-kill', x: hit.point.x, y: hit.point.y });
+      if (isRicochet) this.events.push({ type: 'ricochet-hit', x: hit.point.x, y: hit.point.y });
+      else this.spawnRicochets(hit, vx, vy, spawned);
       return;
     }
     const ring = this.rings[hit.ring];
@@ -435,20 +510,25 @@ export class Game {
       // shell absorbs gunfire so stationary spam cannot melt the boss mid-charge.
       if (this.threats.phase.mode !== 'idle') {
         this.events.push({ type: 'phase-absorb', x: hit.point.x, y: hit.point.y });
+        if (!isRicochet) this.spawnRicochets(hit, vx, vy, spawned);
         return;
       }
       // Counter-shot: hitting the core while the cannon is charging or locked
       // means firing straight down a loaded barrel. Reward it with double
       // damage and short the cannon into recovery.
       const cannon = this.threats.cannon;
-      const counter = cannon.mode === 'charging' || cannon.mode === 'locked';
+      const counter = !isRicochet && (cannon.mode === 'charging' || cannon.mode === 'locked');
       const damage = counter ? CONFIG.castle.counterDamage : 1;
       const before = reactorPhase(this.coreHealth);
       this.coreHealth = Math.max(0, this.coreHealth - damage);
       if (counter) this.threats.shortCannon();
       this.events.push({ type: 'core-hit', x: hit.point.x, y: hit.point.y, damage, counter });
+      if (isRicochet) this.events.push({ type: 'ricochet-hit', x: hit.point.x, y: hit.point.y });
       if (this.coreHealth === 0) { this.coreHit = true; return; }
-      if (this.playable) this.threats.feedPhaseSpam(this.ship, this.events, false);
+      if (!isRicochet) {
+        this.spawnRicochets(hit, vx, vy, spawned);
+        if (this.playable) this.threats.feedPhaseSpam(this.ship, this.events, false);
+      }
       const phase = reactorPhase(this.coreHealth);
       if (phase !== before) {
         const multiplier = CONFIG.castle.phaseRingSpeed[phase] ?? 1;
@@ -460,10 +540,12 @@ export class Game {
     const segment = ring.segments[hit.sector]; if (!segment || segment.hp === 0) return;
     segment.hp--; segment.lastHit = this.time;
     if (segment.hp === 0) segment.destroyedAt = hit.time;
-    const siphoned = this.playable && this.threats.feedPhaseSpam(this.ship, this.events);
+    const siphoned = !isRicochet && this.playable && this.threats.feedPhaseSpam(this.ship, this.events);
     this.events.push({ type: segment.hp === 0 ? 'segment-break' : 'shield-hit', ring: hit.ring, sector: hit.sector,
       x: hit.point.x, y: hit.point.y, nx: hit.normal.x, ny: hit.normal.y, vx, vy, siphoned,
       tangentialX: -(hit.point.y - CONFIG.castle.y) * ring.speed, tangentialY: (hit.point.x - CONFIG.castle.x) * ring.speed });
+    if (isRicochet) this.events.push({ type: 'ricochet-hit', x: hit.point.x, y: hit.point.y });
+    else this.spawnRicochets(hit, vx, vy, spawned);
   }
   private finishOutcomes(died: boolean): void {
     // A bullet can reach the core during a death beat. Only a living ship at

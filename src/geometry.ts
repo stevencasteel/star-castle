@@ -201,7 +201,7 @@ function earlier(a: Contact | undefined, b: Contact | undefined): Contact | unde
   return a.ring < b.ring || (a.ring === b.ring && a.sector <= b.sector) ? a : b;
 }
 
-export function sweepCastle(rings: readonly Ring[], from: Pose, to: Pose, radius: number | 'hull', timeStart = 0, timeEnd = 1, includeCore = true): Contact | undefined {
+export function sweepCastle(rings: readonly Ring[], from: Pose, to: Pose, radius: number | 'hull', timeStart = 0, timeEnd = 1, includeCore = true, ignore?: { ring: number; sector: number }): Contact | undefined {
   const movement = length(subtract(to, from));
   const turn = angleDelta(from.angle, to.angle);
   const hullRadius = radius === 'hull' ? HULL_RADIUS : radius;
@@ -219,6 +219,7 @@ export function sweepCastle(rings: readonly Ring[], from: Pose, to: Pose, radius
     if (minRadius > outer + EPS || maxRadius < inner - EPS) continue;
     const rotation = Math.abs(angleDelta(ring.previousAngle, ring.angle) * (timeEnd - timeStart));
     for (let s = 0; s < ring.segments.length; s++) {
+      if (ignore && ignore.ring === r && ignore.sector === s) continue;
       const segment = ring.segments[s];
       if (!segment || !sectorAlive(ring, s, timeStart)) continue;
       let end = 1;
@@ -234,7 +235,7 @@ export function sweepCastle(rings: readonly Ring[], from: Pose, to: Pose, radius
       if (hit) best = earlier(best, worldContact(hit, r, s));
     }
   }
-  if (includeCore && minRadius <= CONFIG.castle.coreRadius + EPS) {
+  if (includeCore && (!ignore || ignore.ring !== rings.length) && minRadius <= CONFIG.castle.coreRadius + EPS) {
     const query = (t: number): Separation => {
       if (radius === 'hull') return triangleCircle(vertices(t), CONFIG.castle.coreRadius);
       const point = relative(at(t)); const normal = normalized(point);

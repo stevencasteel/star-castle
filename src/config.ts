@@ -14,19 +14,26 @@ export const CONFIG = {
     protection: 1.2,
   },
   bullet: { speed: 620, radius: 2, trail: 8, interval: 0.14, buffer: 0.08 },
+  // Splash ricochet shrapnel: primary shots split into twin reflective splinters
+  // on impact with shields, core, sparks, or phase blobs (never chains).
+  ricochet: { count: 2, spread: 32 * DEG, speed: 440, lifetime: 0.28, offset: 2.5 },
   // V key impulse boost: fast repositioning and evading phase blobs.
   boost: { impulse: 190, speedCap: 390, decay: 0.32, cooldown: 2.2 },
   // Anti-camp & anti-spam homing phase blob: lingering, slow creeping, radial
   // lane-camping while the cannon looks at you (within aimCone with tangential
   // speed < evadeSpeed), or rapid shield/core spam charges a 0.75 s telegraph
   // and fires a space-warping homing blob straight through all shield rings.
+  // It gradually loses speed over time and can be damaged, slowed, and shoved
+  // back with gunfire.
   phaseBlob: {
     campRadius: 115, anchorTau: 1.9, aimCone: 24 * DEG, evadeSpeed: 125,
     campBuildTime: 0.95, drainRate: 1.2,
     spamCampBoost: 0.18, spamHitBoost: 0.035,
     firstGrace: 1.5, cooldown: 0.85,
     warning: 0.75, lockedDuration: 0.40, turnSpeed: 140 * DEG,
-    speed: 225, radius: 13, homingTurnRate: 115 * DEG, lifetime: 3.8,
+    speed: 235, minSpeed: 75, drag: 0.24, homingAccel: 210,
+    radius: 13, homingTurnRate: 115 * DEG, lifetime: 4.2,
+    hp: 6, hitImpulse: 55, hitSlow: 18,
   },
   // Reactor gravity well (Round 2+): gentle orbital pull in the outer band,
   // strictly zero inside innerRadius so inner-face zaps never pull into the core.
@@ -87,7 +94,7 @@ export const CONFIG = {
     { ringSpeeds: [15 * DEG, -20 * DEG, 25 * DEG], sparkSpeed: 145 },
     { ringSpeeds: [18 * DEG, -24 * DEG, 30 * DEG], sparkSpeed: 145 },
   ],
-  limits: { playerShots: 64, enemyShots: 24, phaseBlobs: 4, sparks: 5, particles: 400, audioVoices: 16, maxDpr: 2 },
+  limits: { playerShots: 96, enemyShots: 24, phaseBlobs: 4, sparks: 5, particles: 400, audioVoices: 16, maxDpr: 2 },
   feedback: {
     secondaryStroke: 1.5, silhouetteStroke: 2, emphasisStroke: 3,
     glowWidth: 6, glowOpacity: 0.16,
@@ -140,6 +147,9 @@ export const CONFIG = {
     phaseChargeDuration: 0.09, phaseChargeGain: 0.07,
     phaseFireDuration: 0.34, phaseFireGain: 0.16,
     blobPierceDuration: 0.18, blobPierceGain: 0.075,
+    blobHitDuration: 0.07, blobHitGain: 0.07,
+    blobKillDuration: 0.22, blobKillGain: 0.13,
+    ricochetDuration: 0.045, ricochetGain: 0.04,
     brakeGain: 0.03, dischargeGain: 0.08, pan: 0.55,
   },
 } as const;

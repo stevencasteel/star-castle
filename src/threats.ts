@@ -20,7 +20,8 @@ export interface Orb extends Pose {
   id: number; previous: Pose; vx: number; vy: number; expiresAt: number; absorbed: Contact | undefined;
 }
 export interface PhaseBlob extends Pose {
-  id: number; previous: Pose; vx: number; vy: number; expiresAt: number; age: number;
+  id: number; previous: Pose; vx: number; vy: number;
+  targetSpeed: number; hp: number; killedAt: number; expiresAt: number; age: number;
 }
 export interface PhaseLauncher {
   mode: 'idle' | 'charging' | 'locked';
@@ -244,17 +245,24 @@ export class Threats {
     });
   }
 
-  advancePhase(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean, events: GameEvent[]): void {
+  advanceBlobs(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean, events: GameEvent[]): void {
     for (const blob of this.blobs) {
       blob.previous = { x: blob.x, y: blob.y, angle: blob.angle };
-      // Gently steer toward the player so dodging requires genuine movement,
-      // while remaining slow and wide-turning enough to outmaneuver cleanly.
+      blob.killedAt = Infinity;
+      // Gradually lose target speed over time while steering physically with
+      // acceleration so player gunfire can knock it back and slow it down.
+      blob.targetSpeed = Math.max(CONFIG.phaseBlob.minSpeed, blob.targetSpeed * Math.exp(-CONFIG.phaseBlob.drag * dt));
       if (playable) {
         const toShip = Math.atan2(ship.y - blob.y, ship.x - blob.x);
         const maxTurn = CONFIG.phaseBlob.homingTurnRate * dt;
         blob.angle = wrap(blob.angle + Math.max(-maxTurn, Math.min(maxTurn, angleDelta(blob.angle, toShip))), TAU);
-        blob.vx = Math.cos(blob.angle) * CONFIG.phaseBlob.speed;
-        blob.vy = Math.sin(blob.angle) * CONFIG.phaseBlob.speed;
+        const desiredVx = Math.cos(blob.angle) * blob.targetSpeed;
+        const desiredVy = Math.sin(blob.angle) * blob.targetSpeed;
+        const dvx = desiredVx - blob.vx; const dvy = desiredVy - blob.vy;
+        const dLen = Math.hypot(dvx, dvy);
+        const maxDv = CONFIG.phaseBlob.homingAccel * dt;
+        if (dLen > maxDv && dLen > 1e-9) { blob.vx += (dvx / dLen) * maxDv; blob.vy += (dvy / dLen) * maxDv; }
+        else { blob.vx = desiredVx; blob.vy = desiredVy; }
       }
       blob.x += blob.vx * dt; blob.y += blob.vy * dt; blob.age += dt;
       const exit = arenaExitTime(blob.previous, blob);
@@ -275,6 +283,8 @@ export class Threats {
         });
       }
     }
+  }
+  advancePhaseLauncher(dt: number, ship: Ship, playable: boolean, events: GameEvent[]): void {
     const phase = this.phase;
     phase.previousAngle = phase.angle;
     if (!playable) return;
@@ -300,7 +310,8 @@ export class Threats {
         this.blobs.push({
           ...pose, id: this.nextBlob++, previous: { ...pose },
           vx: dx * CONFIG.phaseBlob.speed, vy: dy * CONFIG.phaseBlob.speed,
-          expiresAt: Infinity, age: 0,
+          targetSpeed: CONFIG.phaseBlob.speed, hp: CONFIG.phaseBlob.hp,
+          killedAt: Infinity, expiresAt: Infinity, age: 0,
         });
       }
       events.push({ type: 'phase-fire', x: pose.x, y: pose.y, angle: phase.angle });
@@ -330,6 +341,7 @@ export class Threats {
   }
   finishBlobs(events: GameEvent[]): void {
     this.blobs = this.blobs.filter((blob) => {
+      if (Number.isFinite(blob.killedAt)) return false;
       const inBounds = blob.x >= 0 && blob.x <= CONFIG.arena.width && blob.y >= 0 && blob.y <= CONFIG.arena.height;
       const expired = blob.age >= CONFIG.phaseBlob.lifetime;
       if (expired && inBounds) events.push({ type: 'blob-dissipate', x: blob.x, y: blob.y });
