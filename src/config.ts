@@ -16,15 +16,15 @@ export const CONFIG = {
   bullet: { speed: 620, radius: 2, trail: 8, interval: 0.14, buffer: 0.08 },
   // V key impulse boost: fast repositioning and evading phase blobs.
   boost: { impulse: 190, speedCap: 390, decay: 0.32, cooldown: 2.2 },
-  // Anti-camp & anti-spam phase blob: lingering near a lagging anchor or
-  // spamming intact shields charges the core, which telegraphs for 1.1 s and
-  // fires a slow, space-warping energy blob straight through all shield rings.
+  // Anti-camp & anti-spam homing phase blob: lingering or slow creeping within
+  // campRadius, or rapidly spamming shields/core, charges the core for a 1.1 s
+  // telegraph before launching a slow, space-warping homing blob through all rings.
   phaseBlob: {
-    campRadius: 68, anchorTau: 1.6, campBuildTime: 2.4, drainRate: 1.4,
+    campRadius: 105, anchorTau: 1.9, campBuildTime: 1.7, drainRate: 1.0,
     spamCampBoost: 0.14, spamHitBoost: 0.035,
-    firstGrace: 3.5, cooldown: 1.6,
+    firstGrace: 2.5, cooldown: 1.2,
     warning: 1.1, lockedDuration: 0.45, turnSpeed: 120 * DEG,
-    speed: 145, radius: 13,
+    speed: 130, radius: 13, homingTurnRate: 95 * DEG, lifetime: 4.8,
   },
   // Reactor gravity well (Round 2+): gentle orbital pull in the outer band,
   // strictly zero inside innerRadius so inner-face zaps never pull into the core.
@@ -57,7 +57,7 @@ export const CONFIG = {
   cannon: {
     turnSpeed: 100 * DEG, aimTolerance: 6 * DEG,
     charge: 0.45, lockedDuration: 0.20, recovery: 0.65, spawnInhibit: 1.4,
-    orbSpeed: 240, orbRadius: 7,
+    orbSpeed: 460, orbRadius: 7,
     // Attack patterns unlock with reactor phase (gated by round so round 1
     // stays a gentle introduction): a two-shot burst, then a three-way spread.
     burstGap: 0.16, spreadAngle: 13 * DEG,
@@ -100,7 +100,7 @@ export const CONFIG = {
     breakFragments: 8, breakLifetime: 0.28, breakSpeedMin: 50, breakSpeedMax: 110,
     rebuildAccent: 0.12, deathFragments: 14, deathLifetime: 0.55,
     castleLifetime: 0.65, castleStagger: 0.12, waveLifetime: 0.45, waveRadius: 180,
-    cannonRecoil: 3, cannonRelease: 0.12, cannonBlocked: 0.10,
+    cannonRecoil: 5, cannonRelease: 0.14, cannonBlocked: 0.10,
     orbAbsorb: 0.10, orbAbsorbRadius: 5,
     sparkContraction: 0.15, sparkRelease: 0.08, sparkFragments: 6, sparkLifetime: 0.20,
     cannonToneGain: 0.065, cannonToneStart: 210, cannonToneRange: 520,
@@ -114,7 +114,7 @@ export const CONFIG = {
     deathShake: 3, deathShakeTime: 0.25, castleShake: 5, castleShakeTime: 0.35,
     deathStop: 0.05, castleStop: 0.07,
     particleOpacity: 0.6, reducedParticleOpacity: 0.3, reducedParticleTravel: 0.35,
-    orbHaloStretch: 0.7, sparkTail: 11, brakePlume: 8, stars: 140, counterStop: 0.06,
+    sparkTail: 11, brakePlume: 8, stars: 140, counterStop: 0.06,
     slowmoCastle: 0.7, slowmoDeath: 0.9, slowmoScale: 0.25, trail: 22,
   },
   audio: {
@@ -127,7 +127,8 @@ export const CONFIG = {
     sparkWarningDuration: 0.06, sparkWarningGain: 0.055,
     sparkDetachDuration: 0.05, sparkDetachGain: 0.03,
     sparkKillDuration: 0.08, sparkKillGain: 0.075,
-    cannonDuration: 0.12, cannonGain: 0.14, cannonChirpGain: 0.035,
+    cannonRackDuration: 0.055, cannonRackGain: 0.075,
+    cannonDuration: 0.16, cannonGain: 0.16, cannonChirpGain: 0.065,
     blockedDuration: 0.08, blockedGain: 0.035, absorbDuration: 0.06, absorbGain: 0.03,
     deathDuration: 0.25, deathGain: 0.20, deathNoiseGain: 0.10,
     castleDuration: 0.40, castleBassGain: 0.22, castleToneGain: 0.12, castleNoiseGain: 0.12,

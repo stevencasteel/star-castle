@@ -236,19 +236,31 @@ export class Threats {
   advancePhase(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean, events: GameEvent[]): void {
     for (const blob of this.blobs) {
       blob.previous = { x: blob.x, y: blob.y, angle: blob.angle };
+      // Gently steer toward the player so dodging requires genuine movement,
+      // while remaining slow and wide-turning enough to outmaneuver cleanly.
+      if (playable) {
+        const toShip = Math.atan2(ship.y - blob.y, ship.x - blob.x);
+        const maxTurn = CONFIG.phaseBlob.homingTurnRate * dt;
+        blob.angle = wrap(blob.angle + Math.max(-maxTurn, Math.min(maxTurn, angleDelta(blob.angle, toShip))), TAU);
+        blob.vx = Math.cos(blob.angle) * CONFIG.phaseBlob.speed;
+        blob.vy = Math.sin(blob.angle) * CONFIG.phaseBlob.speed;
+      }
       blob.x += blob.vx * dt; blob.y += blob.vy * dt; blob.age += dt;
       const exit = arenaExitTime(blob.previous, blob);
-      blob.expiresAt = exit < 1 ? exit : Infinity;
+      const lifeEnd = blob.age >= CONFIG.phaseBlob.lifetime ? Math.max(0, 1 - (blob.age - CONFIG.phaseBlob.lifetime) / dt) : Infinity;
+      blob.expiresAt = Math.min(exit < 1 ? exit : Infinity, lifeEnd);
       const prevR = Math.hypot(blob.previous.x - CONFIG.castle.x, blob.previous.y - CONFIG.castle.y);
       const currR = Math.hypot(blob.x - CONFIG.castle.x, blob.y - CONFIG.castle.y);
       for (let r = 0; r < rings.length; r++) {
         const ring = rings[r];
-        if (!ring || prevR >= ring.radius || currR < ring.radius) continue;
-        if (!ring.segments.some((segment) => segment.hp > 0)) continue;
+        if (!ring) continue;
+        const crossed = (prevR < ring.radius && currR >= ring.radius) || (prevR > ring.radius && currR <= ring.radius);
+        if (!crossed || !ring.segments.some((segment) => segment.hp > 0)) continue;
+        const hitAngle = Math.atan2(blob.y - CONFIG.castle.y, blob.x - CONFIG.castle.x);
         events.push({
           type: 'blob-pierce', ring: r,
-          x: CONFIG.castle.x + Math.cos(blob.angle) * ring.radius,
-          y: CONFIG.castle.y + Math.sin(blob.angle) * ring.radius,
+          x: CONFIG.castle.x + Math.cos(hitAngle) * ring.radius,
+          y: CONFIG.castle.y + Math.sin(hitAngle) * ring.radius,
         });
       }
     }
@@ -291,8 +303,10 @@ export class Threats {
     const dy = wrappedDelta(phase.anchor.y, ship.y, CONFIG.arena.height);
     const dist = Math.hypot(dx, dy);
     const follow = 1 - Math.exp(-dt / CONFIG.phaseBlob.anchorTau);
-    phase.anchor.x = wrap(phase.anchor.x + dx * follow, CONFIG.arena.width);
-    phase.anchor.y = wrap(phase.anchor.y + dy * follow, CONFIG.arena.height);
+    const maxLag = CONFIG.phaseBlob.campRadius * 2;
+    const step = dist > maxLag ? (dist - maxLag) / dist : follow;
+    phase.anchor.x = wrap(phase.anchor.x + dx * step, CONFIG.arena.width);
+    phase.anchor.y = wrap(phase.anchor.y + dy * step, CONFIG.arena.height);
     if (phase.cooldown > 0 || dist > CONFIG.phaseBlob.campRadius) {
       phase.charge = Math.max(0, phase.charge - CONFIG.phaseBlob.drainRate * dt);
       return;
@@ -303,8 +317,13 @@ export class Threats {
     phase.charge = Math.min(1, phase.charge + dt / CONFIG.phaseBlob.campBuildTime);
     if (phase.charge >= 1 - CONFIG.simulation.timerEpsilon) this.beginPhaseCharge(ship, events);
   }
-  finishBlobs(): void {
-    this.blobs = this.blobs.filter((blob) => blob.x >= 0 && blob.x <= CONFIG.arena.width && blob.y >= 0 && blob.y <= CONFIG.arena.height);
+  finishBlobs(events: GameEvent[]): void {
+    this.blobs = this.blobs.filter((blob) => {
+      const inBounds = blob.x >= 0 && blob.x <= CONFIG.arena.width && blob.y >= 0 && blob.y <= CONFIG.arena.height;
+      const expired = blob.age >= CONFIG.phaseBlob.lifetime;
+      if (expired && inBounds) events.push({ type: 'blob-dissipate', x: blob.x, y: blob.y });
+      return inBounds && !expired;
+    });
   }
 
   advanceOrbs(dt: number, rings: readonly Ring[]): void {
@@ -367,10 +386,14 @@ export class Threats {
     }
     if (cannon.mode === 'charging' || cannon.mode === 'locked') {
       const lockAt = CONFIG.cannon.charge - CONFIG.cannon.lockedDuration;
-      if (cannon.mode === 'charging') track(Math.min(dt, Math.max(0, lockAt - cannon.elapsed)));
+      const wasCharging = cannon.mode === 'charging';
+      if (wasCharging) track(Math.min(dt, Math.max(0, lockAt - cannon.elapsed)));
       cannon.elapsed = Math.min(CONFIG.cannon.charge, cannon.elapsed + dt);
       if (CONFIG.cannon.charge - cannon.elapsed <= CONFIG.simulation.timerEpsilon) cannon.elapsed = CONFIG.cannon.charge;
-      if (cannon.elapsed >= lockAt - CONFIG.simulation.timerEpsilon) cannon.mode = 'locked';
+      if (cannon.elapsed >= lockAt - CONFIG.simulation.timerEpsilon) {
+        cannon.mode = 'locked';
+        if (wasCharging) events.push({ type: 'cannon-lock' });
+      }
       if (cannon.elapsed < CONFIG.cannon.charge) return;
       const ray = cannonRay(cannon.angle);
       const angles = cannon.pattern === 2 ? [cannon.angle, cannon.angle - CONFIG.cannon.spreadAngle, cannon.angle + CONFIG.cannon.spreadAngle] : [cannon.angle];

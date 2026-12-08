@@ -233,6 +233,16 @@ export class Renderer {
         const record = event.round > this.best;
         this.recordBest(event.round);
         this.showBanner('GAME OVER', record ? `NEW BEST · ROUND ${String(event.round).padStart(2, '0')}` : `REACHED ROUND ${String(event.round).padStart(2, '0')} · BEST ${String(this.best).padStart(2, '0')}`, PALETTE.hostile, CONFIG.transitions.gameOver);
+      } else if (event.type === 'blob-dissipate') {
+        this.pulse(event.x, event.y, 0.28, CONFIG.phaseBlob.radius, CONFIG.phaseBlob.radius + 14, PALETTE.phase);
+        for (let i = 0; i < 6; i++) {
+          const angle = i * TAU / 6 + Math.random() * 0.4;
+          const speed = 40 + Math.random() * 55;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.24, color: PALETTE.phase, size: 2.5, angle, spin: 0 });
+        }
+      } else if (event.type === 'cannon-lock' && game) {
+        const a = game.threats.cannon.angle;
+        this.pulse(CONFIG.castle.x + Math.cos(a) * 26, CONFIG.castle.y + Math.sin(a) * 26, 0.14, 3, 14, PALETTE.warning);
       } else if (event.type === 'cannon-fire' || event.type === 'cannon-blocked') {
         this.cannonRecoil = CONFIG.feedback.cannonRelease;
         const blocked = event.type === 'cannon-blocked';
@@ -658,7 +668,7 @@ export class Renderer {
     c.restore();
   }
 
-  /** Render slow, space-warping, barrier-piercing energy blobs. */
+  /** Render slow, space-warping, barrier-piercing homing energy blobs. */
   private drawPhaseBlobs(game: Game, alpha: number, reducedMotion: boolean): void {
     if (!game.castleAlive || game.threats.blobs.length === 0) return;
     const c = this.ctx;
@@ -666,19 +676,22 @@ export class Renderer {
     const t = reducedMotion ? 0 : this.presentationTime;
     for (const blob of game.threats.blobs) {
       const pose = blobAt(blob, alpha);
-      c.save(); c.translate(pose.x, pose.y);
+      const remaining = Math.max(0, CONFIG.phaseBlob.lifetime - blob.age);
+      const fade = remaining < 0.8 ? Math.max(0.2, remaining / 0.8) : 1;
+      const scale = remaining < 0.8 ? 0.65 + 0.35 * fade : 1;
+      c.save(); c.translate(pose.x, pose.y); c.scale(scale, scale);
 
-      // Trailing space-warp wake rings behind the slow-moving blob.
+      // Trailing space-warp wake rings behind the slow homing blob.
       const backX = -Math.cos(pose.angle); const backY = -Math.sin(pose.angle);
       for (let i = 1; i <= 2; i++) {
         const lag = i * 11;
-        c.globalAlpha = 0.28 / i;
+        c.globalAlpha = (0.28 / i) * fade;
         c.beginPath(); c.arc(backX * lag, backY * lag, R + 3 + i * 3, 0, TAU);
         this.stroke(PALETTE.phase, 1.5, false);
       }
 
       // Outer distortion halo.
-      c.globalAlpha = 0.22;
+      c.globalAlpha = 0.22 * fade;
       const halo = c.createRadialGradient(0, 0, R * 0.4, 0, 0, R + 14);
       halo.addColorStop(0, 'rgba(217, 107, 255, 0.75)');
       halo.addColorStop(0.55, 'rgba(255, 120, 79, 0.3)');
@@ -686,7 +699,7 @@ export class Renderer {
       c.fillStyle = halo; c.beginPath(); c.arc(0, 0, R + 14, 0, TAU); c.fill();
 
       // Main warbly energy membrane.
-      c.globalAlpha = 1;
+      c.globalAlpha = fade;
       this.traceWarble(R, blob.id * 2.1, t, reducedMotion ? 1.0 : 2.8);
       const fill = c.createRadialGradient(0, 0, 1, 0, 0, R + 2);
       fill.addColorStop(0, '#FFF2D2');
@@ -696,10 +709,11 @@ export class Renderer {
       c.fillStyle = fill; c.fill();
       this.stroke(PALETTE.phase, CONFIG.feedback.silhouetteStroke);
 
-      // Counter-phase inner wobble ring + bright nucleus for clear silhouette.
+      // Counter-phase inner wobble ring + forward-leaning bright nucleus showing hunt bearing.
       this.traceWarble(R * 0.56, blob.id * 3.7 + 4, -t * 1.2, reducedMotion ? 0.5 : 1.5);
       this.stroke(PALETTE.warning, CONFIG.feedback.secondaryStroke, false);
-      c.fillStyle = '#FFF7E0'; c.beginPath(); c.arc(0, 0, 3.5, 0, TAU); c.fill();
+      c.fillStyle = '#FFF7E0';
+      c.beginPath(); c.arc(Math.cos(pose.angle) * 2.5, Math.sin(pose.angle) * 2.5, 3.5, 0, TAU); c.fill();
       c.restore();
     }
   }
@@ -969,11 +983,56 @@ export class Renderer {
     const cannonAngle = cannon.mode === 'locked' ? cannon.angle : cannon.previousAngle + angleDelta(cannon.previousAngle, cannon.angle) * alpha;
     c.save(); c.rotate(cannonAngle);
     const recoil = CONFIG.feedback.cannonRecoil * Math.pow(this.cannonRecoil / CONFIG.feedback.cannonRelease, 3);
-    c.beginPath(); c.moveTo(16, -5); c.lineTo(CONFIG.castle.barrelLength - recoil, -5);
-    c.lineTo(CONFIG.castle.barrelLength - recoil, 5); c.lineTo(16, 5);
+    const muzzle = CONFIG.castle.barrelLength + 2 - recoil;
     const charging = cannon.mode === 'charging' || cannon.mode === 'locked';
-    c.fillStyle = charging ? `rgba(255, 197, 106, ${0.25 + 0.5 * cannon.elapsed / CONFIG.cannon.charge})` : PALETTE.keyFill; c.fill();
-    this.stroke(PALETTE.hostile);
+    const locked = cannon.mode === 'locked';
+    const lockAt = CONFIG.cannon.charge - CONFIG.cannon.lockedDuration;
+    // Shotgun pump-action fore-end: racks BACK during charging, SLAMS FORWARD on lock.
+    let pumpX = 25;
+    if (cannon.mode === 'charging') {
+      const rack = Math.min(1, cannon.elapsed / Math.max(0.01, lockAt));
+      pumpX = 25 - 8 * (1 - Math.pow(1 - rack, 2));
+    } else if (cannon.mode === 'locked') {
+      const slam = Math.min(1, (cannon.elapsed - lockAt) / 0.06);
+      pumpX = 17 + 10.5 * (1 - Math.pow(1 - slam, 3));
+    } else if (cannon.mode === 'recovery') {
+      const ease = Math.min(1, cannon.remaining / CONFIG.cannon.recovery);
+      pumpX = 25 + 2.5 * ease;
+    }
+    pumpX -= recoil;
+
+    // Long sniper barrel tube + flared muzzle brake.
+    c.beginPath();
+    c.moveTo(15, -3.5); c.lineTo(muzzle - 3, -3.5); c.lineTo(muzzle, -5);
+    c.lineTo(muzzle, 5); c.lineTo(muzzle - 3, 3.5); c.lineTo(15, 3.5); c.closePath();
+    c.fillStyle = charging ? `rgba(255, 197, 106, ${0.22 + 0.58 * cannon.elapsed / CONFIG.cannon.charge})` : PALETTE.keyFill;
+    c.fill();
+    this.stroke(locked ? PALETTE.warning : PALETTE.hostile, CONFIG.feedback.silhouetteStroke);
+
+    // Twin pump-action linkage rails connecting core breech to the sliding collar.
+    c.beginPath();
+    c.moveTo(15, -6.2); c.lineTo(pumpX + 3, -6.2);
+    c.moveTo(15, 6.2); c.lineTo(pumpX + 3, 6.2);
+    this.stroke(locked ? PALETTE.warning : PALETTE.textMuted, 1.4, false);
+
+    // Exposed glowing breech energy while the pump is racked back.
+    if (charging) {
+      c.globalAlpha = visibility * (locked ? 0.95 : 0.4 + 0.5 * cannon.elapsed / CONFIG.cannon.charge);
+      c.fillStyle = locked ? '#FFF2D2' : PALETTE.warning;
+      c.fillRect(17 - recoil, -2, Math.max(2, muzzle - 20), 4);
+      c.globalAlpha = visibility;
+    }
+
+    // Sliding shotgun pump fore-end with 3 mechanical grip ribs.
+    c.beginPath();
+    c.roundRect(pumpX - 4.5, -7.2, 9, 14.4, 2);
+    c.fillStyle = locked ? '#3A1D18' : PALETTE.keyFill; c.fill();
+    this.stroke(locked ? PALETTE.warning : PALETTE.hostile, CONFIG.feedback.secondaryStroke, locked);
+    c.beginPath();
+    for (const rx of [-2, 0, 2]) {
+      c.moveTo(pumpX + rx, -5.2); c.lineTo(pumpX + rx, 5.2);
+    }
+    this.stroke(locked ? '#FFF2D2' : PALETTE.warning, 1.2, false);
     c.restore();
   }
 
@@ -984,12 +1043,26 @@ export class Renderer {
       const x = orb.previous.x + (orb.x - orb.previous.x) * alpha;
       const y = orb.previous.y + (orb.y - orb.previous.y) * alpha;
       c.save(); c.translate(x, y); c.rotate(orb.angle);
-      c.fillStyle = PALETTE.hostile; c.globalAlpha = 0.15;
-      const stretch = reducedMotion ? 0 : CONFIG.feedback.orbHaloStretch * Math.sin(this.presentationTime * 18 + orb.id);
-      c.beginPath(); c.ellipse(0, 0, CONFIG.cannon.orbRadius + 4 + stretch, CONFIG.cannon.orbRadius + 2, 0, 0, TAU); c.fill();
-      c.globalAlpha = 1;
+      // High-velocity sniper plasma slug: blazing elongated wake + exact orbRadius head.
+      const tailLen = reducedMotion ? 22 : 28 + 4 * Math.sin(this.presentationTime * 36 + orb.id);
+      const wake = c.createLinearGradient(CONFIG.cannon.orbRadius, 0, -tailLen, 0);
+      wake.addColorStop(0, 'rgba(255, 240, 200, 0.95)');
+      wake.addColorStop(0.28, 'rgba(255, 120, 79, 0.85)');
+      wake.addColorStop(1, 'rgba(255, 120, 79, 0)');
+      c.fillStyle = wake;
+      c.beginPath();
+      c.moveTo(CONFIG.cannon.orbRadius + 2, 0);
+      c.lineTo(-tailLen, -CONFIG.cannon.orbRadius * 0.75);
+      c.lineTo(-tailLen * 0.72, 0);
+      c.lineTo(-tailLen, CONFIG.cannon.orbRadius * 0.75);
+      c.closePath();
+      c.fill();
+      c.fillStyle = PALETTE.hostile; c.globalAlpha = 0.25;
+      c.beginPath(); c.ellipse(0, 0, CONFIG.cannon.orbRadius + 5, CONFIG.cannon.orbRadius + 2, 0, 0, TAU); c.fill();
+      c.globalAlpha = 1; c.fillStyle = PALETTE.hostile;
       c.beginPath(); c.arc(0, 0, CONFIG.cannon.orbRadius, 0, TAU); c.fill();
-      c.fillStyle = PALETTE.warning; c.beginPath(); c.arc(1, 0, 3, 0, TAU); c.fill();
+      c.fillStyle = '#FFF5D6';
+      c.beginPath(); c.ellipse(1.5, 0, 4.5, 2.5, 0, 0, TAU); c.fill();
       c.restore();
     }
     for (const spark of game.threats.sparks) {

@@ -28,7 +28,7 @@ export type GameEvent =
   | { type: 'boost'; x: number; y: number; angle: number }
   | { type: 'phase-charge'; angle: number }
   | { type: 'phase-fire'; x: number; y: number; angle: number }
-  | { type: 'phase-absorb'; x: number; y: number }
+  | { type: 'phase-absorb' | 'blob-dissipate'; x: number; y: number }
   | { type: 'blob-pierce'; ring: number; x: number; y: number }
   | { type: 'reset' | 'spawn' | 'clear-input' }
   | ({ type: 'shield-hit' | 'segment-break'; ring: number; sector: number; tangentialX: number; tangentialY: number; siphoned: boolean } & Impact)
@@ -42,7 +42,7 @@ export type GameEvent =
   | { type: 'segment-heal'; ring: number; sector: number }
   | { type: 'life-gain'; index: number }
   | { type: 'round-start'; round: number }
-  | { type: 'cannon-charge' }
+  | { type: 'cannon-charge' | 'cannon-lock' }
   | { type: 'cannon-fire' | 'cannon-blocked'; x: number; y: number; angle: number }
   | { type: 'orb-absorbed' | 'spark-warning' | 'spark-detach' | 'spark-kill'; x: number; y: number }
   | { type: 'death'; x: number; y: number; angle: number; lifeIndex: number }
@@ -157,7 +157,7 @@ export class Game {
       this.updateRebuilds(dt);
       if (!died) this.threats.finishSparks(dt, this.rings, this.ship, this.playable, this.events);
       this.threats.finishOrbs(this.events);
-      this.threats.finishBlobs();
+      this.threats.finishBlobs(this.events);
       if (this.playable) {
         this.threats.advanceCannon(dt, this.rings, this.ship, this.events,
           Math.min(reactorPhase(this.coreHealth), this.round - 1),

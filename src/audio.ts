@@ -147,9 +147,25 @@ export class Synth {
       if (event.type === 'spark-warning') this.tone(990, 1150, A.sparkWarningDuration, A.sparkWarningGain, 'sine', 1, 0, panFor(event.x));
       if (event.type === 'spark-detach') this.tone(540, 860, A.sparkDetachDuration, A.sparkDetachGain, 'triangle', 0, 0, panFor(event.x));
       if (event.type === 'spark-kill') this.tone(620, 150, A.sparkKillDuration, A.sparkKillGain, 'triangle', 0, 0, panFor(event.x));
+      if (event.type === 'blob-dissipate') {
+        this.tone(360, 120, A.absorbDuration * 1.8, A.absorbGain * 1.4, 'sine', 0, 0, panFor(event.x));
+      }
+      if (event.type === 'cannon-charge') {
+        // Shotgun pump-action rack BACK: crisp mechanical metallic slide.
+        this.noise(4800, 1400, A.cannonRackDuration, A.cannonRackGain * 0.85, 1);
+        this.tone(1350, 720, A.cannonRackDuration * 0.7, A.cannonRackGain * 0.65, 'square', 1);
+      }
+      if (event.type === 'cannon-lock') {
+        // Pump-action SLAM FORWARD into battery: unmistakable sharp lock clack.
+        this.noise(6200, 2200, A.cannonRackDuration * 0.85, A.cannonRackGain, 2);
+        this.tone(760, 1420, A.cannonRackDuration * 0.9, A.cannonRackGain * 0.9, 'square', 2);
+      }
       if (event.type === 'cannon-fire') {
-        this.tone(160, 55, A.cannonDuration, A.cannonGain, 'triangle', 1, 0, panFor(event.x));
-        this.tone(880, 330, A.cannonDuration / 2, A.cannonChirpGain, 'sine', 1, 0, panFor(event.x));
+        // High-velocity sniper rifle crack: supersonic whip + deep punch.
+        const pan = panFor(event.x);
+        this.noise(6400, 520, A.cannonDuration * 0.85, A.cannonGain * 0.65, 2, pan);
+        this.tone(2400, 340, A.cannonDuration * 0.45, A.cannonChirpGain, 'sawtooth', 2, 0, pan);
+        this.tone(210, 44, A.cannonDuration, A.cannonGain, 'triangle', 2, 0, pan);
       }
       if (event.type === 'cannon-blocked') this.noise(1700, 350, A.blockedDuration, A.blockedGain, 0, panFor(event.x));
       if (event.type === 'orb-absorbed') this.noise(3400, 900, A.absorbDuration, A.absorbGain, 0, panFor(event.x));
