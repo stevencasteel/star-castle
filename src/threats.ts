@@ -19,11 +19,13 @@ export interface Spark extends Pose {
 export interface Orb extends Pose {
   id: number; previous: Pose; vx: number; vy: number; expiresAt: number; absorbed: Contact | undefined;
 }
-export interface Strike {
-  id: number; x: number; y: number;
-  warning: number; active: number;
-  /** Sub-tick activation/expiry fractions for exact swept collision with the ship. */
-  activatesAt: number; expiresAt: number;
+export interface PhaseBlob extends Pose {
+  id: number; previous: Pose; vx: number; vy: number; expiresAt: number; age: number;
+}
+export interface PhaseLauncher {
+  mode: 'idle' | 'charging' | 'locked';
+  angle: number; previousAngle: number; elapsed: number;
+  charge: number; cooldown: number; grace: number; anchor: Vec;
 }
 export function sparkAt(spark: Spark, time: number): Pose {
   return { x: spark.previous.x + wrappedDelta(spark.previous.x, spark.x, CONFIG.arena.width) * time,
@@ -33,9 +35,16 @@ export function sparkAt(spark: Spark, time: number): Pose {
 export function orbAt(orb: Orb, time: number): Pose {
   return { x: mix(orb.previous.x, orb.x, time), y: mix(orb.previous.y, orb.y, time), angle: orb.angle };
 }
+export function blobAt(blob: PhaseBlob, time: number): Pose {
+  return { x: mix(blob.previous.x, blob.x, time), y: mix(blob.previous.y, blob.y, time), angle: blob.angle };
+}
 function newCannon(): Cannon {
   return { angle: Math.PI / 2, previousAngle: Math.PI / 2, mode: 'tracking', elapsed: 0, remaining: 0, inhibit: CONFIG.cannon.spawnInhibit,
     pattern: 0, burstRemaining: 0, burstTimer: 0, burstAngle: 0 };
+}
+function newPhase(): PhaseLauncher {
+  return { mode: 'idle', angle: Math.PI / 2, previousAngle: Math.PI / 2, elapsed: 0,
+    charge: 0, cooldown: 0, grace: 0, anchor: { x: CONFIG.ship.spawnX, y: CONFIG.ship.spawnY } };
 }
 function approach(from: number, to: number, step: number): number { return from + Math.max(-step, Math.min(step, to - from)); }
 function countdown(value: number, dt: number): number { return value - dt <= CONFIG.simulation.timerEpsilon ? 0 : value - dt; }
@@ -44,27 +53,24 @@ function countdown(value: number, dt: number): number { return value - dt <= CON
 // audio read its records. Its seeded random stream never services cosmetics.
 export class Threats {
   cannon = newCannon();
+  phase = newPhase();
   sparks: Spark[] = [];
   orbs: Orb[] = [];
-  strikes: Strike[] = [];
-  lockAnchor: Vec = { x: CONFIG.ship.spawnX, y: CONFIG.ship.spawnY };
-  lockProgress = 0;
-  lockCooldown = 0;
-  lockGrace = 0;
+  blobs: PhaseBlob[] = [];
   sparkSpeed: number = CONFIG.progression[0].sparkSpeed;
   private randomState: number = CONFIG.seed;
   private nextOrb = 0;
-  private nextStrike = 0;
+  private nextBlob = 0;
 
-  reset(): void { this.randomState = CONFIG.seed; this.nextOrb = 0; this.nextStrike = 0; this.clear(); }
+  reset(): void { this.randomState = CONFIG.seed; this.nextOrb = 0; this.nextBlob = 0; this.clear(); }
   clear(): void {
-    this.sparks.length = 0; this.orbs.length = 0; this.strikes.length = 0;
-    this.lockProgress = 0; this.lockCooldown = 0; this.lockGrace = 0;
-    this.cannon = newCannon();
+    this.sparks.length = 0; this.orbs.length = 0; this.blobs.length = 0;
+    this.cannon = newCannon(); this.phase = newPhase();
   }
-  resetLock(ship: Vec): void {
-    this.lockAnchor = { x: ship.x, y: ship.y };
-    this.lockProgress = 0; this.lockCooldown = 0;
+  resetPhase(ship: Vec): void {
+    this.phase.mode = 'idle'; this.phase.elapsed = 0;
+    this.phase.charge = 0; this.phase.cooldown = 0;
+    this.phase.anchor = { x: ship.x, y: ship.y };
   }
   private random(): number {
     let value = this.randomState;
@@ -75,7 +81,7 @@ export class Threats {
   castle(rings: readonly Ring[], first: boolean, sparkSpeed: number, sparkCount = 3): void {
     this.clear();
     this.sparkSpeed = sparkSpeed;
-    this.lockGrace = first ? CONFIG.lock.firstGrace : 0;
+    this.phase.grace = first ? CONFIG.phaseBlob.firstGrace : 0;
     const delays = first ? CONFIG.spark.firstDelays : CONFIG.spark.laterDelays;
     const count = Math.min(CONFIG.limits.sparks, sparkCount);
     // Extra sparks beyond the authored three launch later, staggered 2 s apart.
@@ -110,8 +116,8 @@ export class Threats {
     return best;
   }
   death(rings: readonly Ring[]): void {
-    this.orbs.length = 0; this.strikes.length = 0;
-    this.lockProgress = 0; this.lockCooldown = 0; this.lockGrace = 0;
+    this.orbs.length = 0; this.blobs.length = 0;
+    this.phase.mode = 'idle'; this.phase.elapsed = 0; this.phase.charge = 0; this.phase.cooldown = 0; this.phase.grace = 0;
     this.cannon.mode = 'tracking'; this.cannon.elapsed = 0; this.cannon.remaining = 0;
     this.cannon.inhibit = CONFIG.cannon.spawnInhibit; this.cannon.burstRemaining = 0;
     this.cannon.previousAngle = this.cannon.angle;
@@ -123,10 +129,28 @@ export class Threats {
     });
   }
   spawn(): void { this.cannon.inhibit = CONFIG.cannon.spawnInhibit; }
-  /** A counter-shot aborts the charge without firing and forces full recovery. */
+  /** A counter-shot aborts the cannon charge without firing and forces full recovery. */
   shortCannon(): void {
     this.cannon.mode = 'recovery'; this.cannon.elapsed = 0; this.cannon.remaining = CONFIG.cannon.recovery;
     this.cannon.burstRemaining = 0;
+  }
+
+  private beginPhaseCharge(ship: Ship, events: GameEvent[]): void {
+    const angle = wrap(Math.atan2(ship.y - CONFIG.castle.y, ship.x - CONFIG.castle.x), TAU);
+    this.phase.mode = 'charging'; this.phase.elapsed = 0; this.phase.charge = 0;
+    this.phase.angle = angle; this.phase.previousAngle = angle;
+    events.push({ type: 'phase-charge', angle });
+  }
+  /** Rapid hits from a stationary spot siphon energy into the core's phase blob. */
+  feedPhaseSpam(ship: Ship, events: GameEvent[], allowMoving = true): boolean {
+    const phase = this.phase;
+    if (phase.mode !== 'idle' || phase.cooldown > 0) return false;
+    const dist = Math.hypot(wrappedDelta(phase.anchor.x, ship.x, CONFIG.arena.width), wrappedDelta(phase.anchor.y, ship.y, CONFIG.arena.height));
+    const camping = dist <= CONFIG.phaseBlob.campRadius;
+    if (!camping && (!allowMoving || ship.protection > 0 || phase.grace > 0)) return false;
+    phase.charge = Math.min(1, phase.charge + (camping ? CONFIG.phaseBlob.spamCampBoost : CONFIG.phaseBlob.spamHitBoost));
+    if (phase.charge >= 1 - CONFIG.simulation.timerEpsilon) this.beginPhaseCharge(ship, events);
+    return camping;
   }
 
   advanceSparks(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean): void {
@@ -209,65 +233,78 @@ export class Threats {
     });
   }
 
-  advanceStrikes(dt: number, ship: Ship, playable: boolean, events: GameEvent[]): void {
-    for (const strike of this.strikes) {
-      if (strike.warning > 0) {
-        const next = strike.warning - dt;
-        if (next <= CONFIG.simulation.timerEpsilon) {
-          strike.activatesAt = Math.max(0, Math.min(1, strike.warning / dt));
-          const overflow = Math.max(0, dt - strike.warning);
-          strike.warning = 0;
-          strike.active = Math.max(0, CONFIG.lock.activeDuration - overflow);
-          strike.expiresAt = strike.active <= CONFIG.simulation.timerEpsilon ? 1 : Infinity;
-          events.push({ type: 'lock-blast', x: strike.x, y: strike.y });
-        } else {
-          strike.warning = next; strike.activatesAt = Infinity; strike.expiresAt = Infinity;
-        }
-      } else {
-        strike.activatesAt = 0;
-        const next = strike.active - dt;
-        if (next <= CONFIG.simulation.timerEpsilon) {
-          strike.expiresAt = Math.max(0, Math.min(1, strike.active / dt));
-          strike.active = 0;
-        } else {
-          strike.active = next; strike.expiresAt = Infinity;
-        }
-      }
-    }
-    if (!playable) return;
-    this.lockGrace = countdown(this.lockGrace, dt);
-    this.lockCooldown = countdown(this.lockCooldown, dt);
-    if (ship.protection > 0 || this.lockGrace > 0) {
-      this.lockAnchor = { x: ship.x, y: ship.y }; this.lockProgress = 0;
-      return;
-    }
-    const dx = wrappedDelta(this.lockAnchor.x, ship.x, CONFIG.arena.width);
-    const dy = wrappedDelta(this.lockAnchor.y, ship.y, CONFIG.arena.height);
-    const dist = Math.hypot(dx, dy);
-    const follow = 1 - Math.exp(-dt / CONFIG.lock.anchorTau);
-    this.lockAnchor.x = wrap(this.lockAnchor.x + dx * follow, CONFIG.arena.width);
-    this.lockAnchor.y = wrap(this.lockAnchor.y + dy * follow, CONFIG.arena.height);
-    if (this.lockCooldown > 0) {
-      this.lockProgress = Math.max(0, this.lockProgress - CONFIG.lock.drainRate * dt);
-      return;
-    }
-    if (dist <= CONFIG.lock.radius) {
-      this.lockProgress = Math.min(1, this.lockProgress + dt / CONFIG.lock.buildTime);
-      if (this.lockProgress >= 1 - CONFIG.simulation.timerEpsilon) {
-        this.lockProgress = 0; this.lockCooldown = CONFIG.lock.cooldown;
-        this.strikes.push({
-          id: this.nextStrike++, x: ship.x, y: ship.y,
-          warning: CONFIG.lock.warning, active: 0,
-          activatesAt: Infinity, expiresAt: Infinity,
+  advancePhase(dt: number, rings: readonly Ring[], ship: Ship, playable: boolean, events: GameEvent[]): void {
+    for (const blob of this.blobs) {
+      blob.previous = { x: blob.x, y: blob.y, angle: blob.angle };
+      blob.x += blob.vx * dt; blob.y += blob.vy * dt; blob.age += dt;
+      const exit = arenaExitTime(blob.previous, blob);
+      blob.expiresAt = exit < 1 ? exit : Infinity;
+      const prevR = Math.hypot(blob.previous.x - CONFIG.castle.x, blob.previous.y - CONFIG.castle.y);
+      const currR = Math.hypot(blob.x - CONFIG.castle.x, blob.y - CONFIG.castle.y);
+      for (let r = 0; r < rings.length; r++) {
+        const ring = rings[r];
+        if (!ring || prevR >= ring.radius || currR < ring.radius) continue;
+        if (!ring.segments.some((segment) => segment.hp > 0)) continue;
+        events.push({
+          type: 'blob-pierce', ring: r,
+          x: CONFIG.castle.x + Math.cos(blob.angle) * ring.radius,
+          y: CONFIG.castle.y + Math.sin(blob.angle) * ring.radius,
         });
-        events.push({ type: 'lock-drop', x: ship.x, y: ship.y });
       }
-    } else {
-      this.lockProgress = Math.max(0, this.lockProgress - CONFIG.lock.drainRate * dt);
     }
+    const phase = this.phase;
+    phase.previousAngle = phase.angle;
+    if (!playable) return;
+    if (phase.mode === 'charging' || phase.mode === 'locked') {
+      const lockAt = CONFIG.phaseBlob.warning - CONFIG.phaseBlob.lockedDuration;
+      if (phase.mode === 'charging') {
+        const target = Math.atan2(ship.y - CONFIG.castle.y, ship.x - CONFIG.castle.x);
+        const trackDt = Math.min(dt, Math.max(0, lockAt - phase.elapsed));
+        const maxTurn = CONFIG.phaseBlob.turnSpeed * trackDt;
+        phase.angle = wrap(phase.angle + Math.max(-maxTurn, Math.min(maxTurn, angleDelta(phase.angle, target))), TAU);
+      }
+      phase.elapsed = Math.min(CONFIG.phaseBlob.warning, phase.elapsed + dt);
+      if (CONFIG.phaseBlob.warning - phase.elapsed <= CONFIG.simulation.timerEpsilon) phase.elapsed = CONFIG.phaseBlob.warning;
+      if (phase.elapsed >= lockAt - CONFIG.simulation.timerEpsilon) phase.mode = 'locked';
+      if (phase.elapsed < CONFIG.phaseBlob.warning) return;
+      const dx = Math.cos(phase.angle); const dy = Math.sin(phase.angle);
+      const pose: Pose = {
+        x: CONFIG.castle.x + dx * CONFIG.castle.barrelLength,
+        y: CONFIG.castle.y + dy * CONFIG.castle.barrelLength,
+        angle: phase.angle,
+      };
+      if (this.blobs.length < CONFIG.limits.phaseBlobs) {
+        this.blobs.push({
+          ...pose, id: this.nextBlob++, previous: { ...pose },
+          vx: dx * CONFIG.phaseBlob.speed, vy: dy * CONFIG.phaseBlob.speed,
+          expiresAt: Infinity, age: 0,
+        });
+      }
+      events.push({ type: 'phase-fire', x: pose.x, y: pose.y, angle: phase.angle });
+      phase.mode = 'idle'; phase.elapsed = 0; phase.charge = 0;
+      phase.cooldown = CONFIG.phaseBlob.cooldown;
+      return;
+    }
+    phase.grace = countdown(phase.grace, dt);
+    phase.cooldown = countdown(phase.cooldown, dt);
+    const dx = wrappedDelta(phase.anchor.x, ship.x, CONFIG.arena.width);
+    const dy = wrappedDelta(phase.anchor.y, ship.y, CONFIG.arena.height);
+    const dist = Math.hypot(dx, dy);
+    const follow = 1 - Math.exp(-dt / CONFIG.phaseBlob.anchorTau);
+    phase.anchor.x = wrap(phase.anchor.x + dx * follow, CONFIG.arena.width);
+    phase.anchor.y = wrap(phase.anchor.y + dy * follow, CONFIG.arena.height);
+    if (phase.cooldown > 0 || dist > CONFIG.phaseBlob.campRadius) {
+      phase.charge = Math.max(0, phase.charge - CONFIG.phaseBlob.drainRate * dt);
+      return;
+    }
+    // Passive idle buildup waits for spawn protection and Round 1 onboarding grace,
+    // while active stationary fire-spam still charges via feedPhaseSpam().
+    if (ship.protection > 0 || phase.grace > 0) return;
+    phase.charge = Math.min(1, phase.charge + dt / CONFIG.phaseBlob.campBuildTime);
+    if (phase.charge >= 1 - CONFIG.simulation.timerEpsilon) this.beginPhaseCharge(ship, events);
   }
-  finishStrikes(): void {
-    this.strikes = this.strikes.filter((strike) => strike.warning > 0 || strike.active > 0);
+  finishBlobs(): void {
+    this.blobs = this.blobs.filter((blob) => blob.x >= 0 && blob.x <= CONFIG.arena.width && blob.y >= 0 && blob.y <= CONFIG.arena.height);
   }
 
   advanceOrbs(dt: number, rings: readonly Ring[]): void {

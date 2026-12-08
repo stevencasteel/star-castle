@@ -14,15 +14,17 @@ export const CONFIG = {
     protection: 1.2,
   },
   bullet: { speed: 620, radius: 2, trail: 8, interval: 0.14, buffer: 0.08 },
-  // Weapon capacitor: burst fire through openings rather than spraying a permanent wall.
-  heat: { perShot: 0.17, coolDelay: 0.18, coolRate: 0.85, overheatDuration: 1.15 },
-  // V key impulse boost: fast repositioning that also vents partial weapon heat.
-  boost: { impulse: 190, speedCap: 390, decay: 0.32, cooldown: 2.2, heatVent: 0.30 },
-  // Anti-camp target lock: lingering within radius of a lagging anchor pins a
-  // strike zone with a fixed, unmistakable 1.0 s warning before detonation.
-  lock: {
-    radius: 68, anchorTau: 1.6, buildTime: 2.5, drainRate: 1.6,
-    warning: 1.0, activeDuration: 0.18, blastRadius: 54, cooldown: 1.4, firstGrace: 4.5,
+  // V key impulse boost: fast repositioning and evading phase blobs.
+  boost: { impulse: 190, speedCap: 390, decay: 0.32, cooldown: 2.2 },
+  // Anti-camp & anti-spam phase blob: lingering near a lagging anchor or
+  // spamming intact shields charges the core, which telegraphs for 1.1 s and
+  // fires a slow, space-warping energy blob straight through all shield rings.
+  phaseBlob: {
+    campRadius: 68, anchorTau: 1.6, campBuildTime: 2.4, drainRate: 1.4,
+    spamCampBoost: 0.14, spamHitBoost: 0.035,
+    firstGrace: 3.5, cooldown: 1.6,
+    warning: 1.1, lockedDuration: 0.45, turnSpeed: 120 * DEG,
+    speed: 145, radius: 13,
   },
   // Reactor gravity well (Round 2+): gentle orbital pull in the outer band,
   // strictly zero inside innerRadius so inner-face zaps never pull into the core.
@@ -42,8 +44,8 @@ export const CONFIG = {
     ringRadii: [144, 112, 80], thickness: 10, sectors: 12,
     offsets: [0, 10 * DEG, 20 * DEG],
     segmentHealth: 2, rebuildWarning: 0.65, coreHealth: 8,
-    // Hitting the core while the cannon charges or is locked deals double damage,
-    // vents weapon heat, and shorts the cannon. Reactor phases speed the rings.
+    // Hitting the core while the cannon charges or is locked deals double damage
+    // and shorts the cannon. Reactor phases speed the rings.
     counterDamage: 2, phaseThresholds: [5, 2], phaseRingSpeed: [1, 1.15, 1.3],
     // A destroyed ring held pending this long discharges, pushing the ship out.
     pendingLimit: 2.2, pendingPush: 160,
@@ -83,7 +85,7 @@ export const CONFIG = {
     { ringSpeeds: [15 * DEG, -20 * DEG, 25 * DEG], sparkSpeed: 145 },
     { ringSpeeds: [18 * DEG, -24 * DEG, 30 * DEG], sparkSpeed: 145 },
   ],
-  limits: { playerShots: 64, enemyShots: 24, sparks: 5, particles: 400, audioVoices: 16, maxDpr: 2 },
+  limits: { playerShots: 64, enemyShots: 24, phaseBlobs: 4, sparks: 5, particles: 400, audioVoices: 16, maxDpr: 2 },
   feedback: {
     secondaryStroke: 1.5, silhouetteStroke: 2, emphasisStroke: 3,
     glowWidth: 6, glowOpacity: 0.16,
@@ -131,10 +133,10 @@ export const CONFIG = {
     castleDuration: 0.40, castleBassGain: 0.22, castleToneGain: 0.12, castleNoiseGain: 0.12,
     coreHitDuration: 0.12, coreHitGain: 0.10, zapDuration: 0.18, zapGain: 0.09,
     counterDuration: 0.32, counterGain: 0.12, phaseDuration: 0.5, phaseGain: 0.11,
-    overheatDuration: 0.28, overheatGain: 0.07,
     boostDuration: 0.18, boostGain: 0.08,
-    lockPipDuration: 0.06, lockPipGain: 0.06,
-    lockBlastDuration: 0.28, lockBlastGain: 0.16,
+    phaseChargeDuration: 0.12, phaseChargeGain: 0.065,
+    phaseFireDuration: 0.36, phaseFireGain: 0.15,
+    blobPierceDuration: 0.18, blobPierceGain: 0.075,
     brakeGain: 0.03, dischargeGain: 0.08, pan: 0.55,
   },
 } as const;
@@ -155,7 +157,7 @@ export function roundParameters(round: number): RoundParameters {
 export const PALETTE = {
   background: '#080B12', player: '#ECFCFF', playerAccent: '#66E3FF', playerShot: '#ECFCFF',
   shieldOuter: '#638DA8', shieldMiddle: '#927BAF', shieldInner: '#589B91',
-  hostile: '#FF784F', warning: '#FFC56A', text: '#DCE5EF', textMuted: '#98A6B7',
+  hostile: '#FF784F', warning: '#FFC56A', phase: '#D96BFF', text: '#DCE5EF', textMuted: '#98A6B7',
   keyFill: '#111B29',
 } as const;
 

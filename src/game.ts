@@ -4,14 +4,13 @@ import { angleDelta, clampSpeed, mix, wrap, WRAP_STEPS } from './math';
 import type { Pose, Vec } from './math';
 import { arenaExitTime, hullOverlapsAnnulus, hullSeparationDistance, sectorAlive, splitWrappedPath, sweepCastle, sweepCircles, sweepHullCircle } from './geometry';
 import type { Contact } from './geometry';
-import { Threats, sparkAt, orbAt } from './threats';
+import { Threats, sparkAt, orbAt, blobAt } from './threats';
 import type { Spark } from './threats';
 import { safestSpawn } from './spawn';
 
 export interface Ship extends Pose {
   previous: Pose; vx: number; vy: number; protection: number;
   thrusting: boolean; braking: boolean; stun: number; zapCooldown: number;
-  heat: number; overheat: number; heatCoolDelay: number;
   boostCooldown: number; boostTimer: number;
 }
 export interface Shot {
@@ -25,12 +24,14 @@ export interface Ring {
 }
 interface Impact { x: number; y: number; nx: number; ny: number; vx: number; vy: number; }
 export type GameEvent =
-  | { type: 'fire'; x: number; y: number; angle: number; heat: number }
-  | { type: 'overheat'; x: number; y: number }
+  | { type: 'fire'; x: number; y: number; angle: number }
   | { type: 'boost'; x: number; y: number; angle: number }
-  | { type: 'lock-drop' | 'lock-blast'; x: number; y: number }
+  | { type: 'phase-charge'; angle: number }
+  | { type: 'phase-fire'; x: number; y: number; angle: number }
+  | { type: 'phase-absorb'; x: number; y: number }
+  | { type: 'blob-pierce'; ring: number; x: number; y: number }
   | { type: 'reset' | 'spawn' | 'clear-input' }
-  | ({ type: 'shield-hit' | 'segment-break'; ring: number; sector: number; tangentialX: number; tangentialY: number } & Impact)
+  | ({ type: 'shield-hit' | 'segment-break'; ring: number; sector: number; tangentialX: number; tangentialY: number; siphoned: boolean } & Impact)
   | { type: 'rebuild-start' | 'rebuild-pending' | 'rebuilt'; ring: number }
   | { type: 'core-hit'; x: number; y: number; damage: number; counter: boolean }
   | { type: 'phase'; phase: number }
@@ -90,7 +91,7 @@ export class Game {
     return {
       ...transform, previous: { ...transform }, vx: 0, vy: 0,
       protection: CONFIG.ship.protection, thrusting: false, braking: false, stun: 0, zapCooldown: 0,
-      heat: 0, overheat: 0, heatCoolDelay: 0, boostCooldown: 0, boostTimer: 0,
+      boostCooldown: 0, boostTimer: 0,
     };
   }
   private createCastle(): void {
@@ -109,7 +110,7 @@ export class Game {
   reset(): void {
     this.lives = CONFIG.lives.initial; this.round = 1; this.clears = 0; this.time = 0;
     this.threats.reset(); this.ship = this.createShip(); this.createCastle();
-    this.threats.resetLock(this.ship);
+    this.threats.resetPhase(this.ship);
     this.shots.length = 0; this.events.length = 0; this.events.push({ type: 'reset' });
     this.cooldown = 0; this.bufferedFire = -1; this.nextShot = 0;
     this.state = 'playing'; this.transition = 0; this.coreHit = false;
@@ -117,7 +118,7 @@ export class Game {
   private spawn(): void {
     this.threats.spawn();
     this.ship = this.createShip(safestSpawn(this.rings, this.threats));
-    this.threats.resetLock(this.ship);
+    this.threats.resetPhase(this.ship);
     this.state = 'playing'; this.cooldown = 0;
     this.clearFireBuffer(); this.events.push({ type: 'spawn' }, { type: 'clear-input' });
   }
@@ -145,7 +146,7 @@ export class Game {
     // the ship sweep see which arcs still existed at the moment of contact.
     this.advanceShots(dt);
     this.threats.advanceOrbs(dt, this.rings);
-    this.threats.advanceStrikes(dt, this.ship, this.playable, this.events);
+    this.threats.advancePhase(dt, this.rings, this.ship, this.playable, this.events);
     let died = false;
     if (this.playable) {
       died = this.moveShip(dt, input);
@@ -156,7 +157,7 @@ export class Game {
       this.updateRebuilds(dt);
       if (!died) this.threats.finishSparks(dt, this.rings, this.ship, this.playable, this.events);
       this.threats.finishOrbs(this.events);
-      this.threats.finishStrikes();
+      this.threats.finishBlobs();
       if (this.playable) {
         this.threats.advanceCannon(dt, this.rings, this.ship, this.events,
           Math.min(reactorPhase(this.coreHealth), this.round - 1),
@@ -181,7 +182,6 @@ export class Game {
       ship.boostTimer = CONFIG.boost.decay;
       ship.vx += Math.cos(targetAngle) * CONFIG.boost.impulse;
       ship.vy += Math.sin(targetAngle) * CONFIG.boost.impulse;
-      if (ship.overheat <= 0) ship.heat = Math.max(0, ship.heat - CONFIG.boost.heatVent);
       this.events.push({ type: 'boost', x: ship.x, y: ship.y, angle: targetAngle });
     }
     // Reactor gravity well (Round 2+): gentle orbital pull outside the rings,
@@ -320,8 +320,8 @@ export class Game {
         return { x: mix(from.x, to.x, t), y: mix(from.y, to.y, t), angle: from.angle + angleDelta(from.angle, to.angle) * t };
       };
       const a = at(low); const b = at(high);
-      // The ship wraps even though cannon orbs do not: opposite-edge copies of
-      // its hull can contact a hazard still inside the opposite arena boundary.
+      // The ship wraps even though cannon orbs/blobs do not: opposite-edge copies
+      // of its hull can contact a hazard still inside the opposite arena boundary.
       for (const sx of WRAP_STEPS) for (const sy of WRAP_STEPS) {
         const dx = sx * CONFIG.arena.width; const dy = sy * CONFIG.arena.height;
         const hit = sweepHullCircle(sampleHull(low), sampleHull(high), { x: a.x + dx, y: a.y + dy }, { x: b.x + dx, y: b.y + dy }, radius);
@@ -333,7 +333,7 @@ export class Game {
     };
     for (const spark of this.threats.sparks) check((t) => sparkAt(spark, t), CONFIG.spark.radius, 0, spark.killedAt);
     for (const orb of this.threats.orbs) check((t) => orbAt(orb, t), CONFIG.cannon.orbRadius, 0, orb.expiresAt);
-    for (const strike of this.threats.strikes) check(() => strike, CONFIG.lock.blastRadius, strike.activatesAt, strike.expiresAt);
+    for (const blob of this.threats.blobs) check((t) => blobAt(blob, t), CONFIG.phaseBlob.radius, 0, blob.expiresAt);
     return first;
   }
 
@@ -395,14 +395,6 @@ export class Game {
     const ship = this.ship;
     const remainder = this.cooldown > 0 ? Math.min(0, this.cooldown - dt) : 0;
     this.cooldown = Math.max(0, this.cooldown - dt); this.bufferedFire -= dt;
-    if (ship.overheat > 0) {
-      ship.overheat = ship.overheat - dt <= CONFIG.simulation.timerEpsilon ? 0 : ship.overheat - dt;
-      ship.heat = ship.overheat / CONFIG.heat.overheatDuration;
-      this.bufferedFire = -1;
-      return;
-    }
-    if (ship.heatCoolDelay > 0) ship.heatCoolDelay = Math.max(0, ship.heatCoolDelay - dt);
-    else if (ship.heat > 0) ship.heat = Math.max(0, ship.heat - CONFIG.heat.coolRate * dt);
     if (input.firePressed) this.bufferedFire = CONFIG.bullet.buffer;
     if (this.cooldown > 0 || (!input.fire && this.bufferedFire < 0) || this.shots.length >= CONFIG.limits.playerShots) return;
     const nose = CONFIG.ship.length * 2 / 3;
@@ -424,13 +416,7 @@ export class Game {
       }
       x = piece.to.x; y = piece.to.y;
     }
-    ship.heat = Math.min(1, ship.heat + CONFIG.heat.perShot);
-    ship.heatCoolDelay = CONFIG.heat.coolDelay;
-    this.events.push({ type: 'fire', x, y, angle: ship.angle, heat: ship.heat });
-    if (ship.heat >= 1 - CONFIG.simulation.timerEpsilon) {
-      ship.heat = 1; ship.overheat = CONFIG.heat.overheatDuration;
-      this.events.push({ type: 'overheat', x: ship.x, y: ship.y });
-    }
+    this.events.push({ type: 'fire', x, y, angle: ship.angle });
     if (hit) this.impact({ ...hit, time: 1 }, vx, vy);
     else this.shots.push({ id: this.nextShot++, x, y, previousX: x, previousY: y, vx, vy, angle: ship.angle });
     this.cooldown = CONFIG.bullet.interval + remainder; this.bufferedFire = -1;
@@ -445,20 +431,24 @@ export class Game {
     const ring = this.rings[hit.ring];
     if (!ring) {
       if (this.coreHealth <= 0) return;
+      // While the core is charging an anti-camp phase blob, its violet distortion
+      // shell absorbs gunfire so stationary spam cannot melt the boss mid-charge.
+      if (this.threats.phase.mode !== 'idle') {
+        this.events.push({ type: 'phase-absorb', x: hit.point.x, y: hit.point.y });
+        return;
+      }
       // Counter-shot: hitting the core while the cannon is charging or locked
       // means firing straight down a loaded barrel. Reward it with double
-      // damage, an instant weapon cool, and short the cannon into recovery.
+      // damage and short the cannon into recovery.
       const cannon = this.threats.cannon;
       const counter = cannon.mode === 'charging' || cannon.mode === 'locked';
       const damage = counter ? CONFIG.castle.counterDamage : 1;
       const before = reactorPhase(this.coreHealth);
       this.coreHealth = Math.max(0, this.coreHealth - damage);
-      if (counter) {
-        this.threats.shortCannon();
-        this.ship.heat = 0; this.ship.overheat = 0; this.ship.heatCoolDelay = 0;
-      }
+      if (counter) this.threats.shortCannon();
       this.events.push({ type: 'core-hit', x: hit.point.x, y: hit.point.y, damage, counter });
       if (this.coreHealth === 0) { this.coreHit = true; return; }
+      if (this.playable) this.threats.feedPhaseSpam(this.ship, this.events, false);
       const phase = reactorPhase(this.coreHealth);
       if (phase !== before) {
         const multiplier = CONFIG.castle.phaseRingSpeed[phase] ?? 1;
@@ -470,8 +460,9 @@ export class Game {
     const segment = ring.segments[hit.sector]; if (!segment || segment.hp === 0) return;
     segment.hp--; segment.lastHit = this.time;
     if (segment.hp === 0) segment.destroyedAt = hit.time;
+    const siphoned = this.playable && this.threats.feedPhaseSpam(this.ship, this.events);
     this.events.push({ type: segment.hp === 0 ? 'segment-break' : 'shield-hit', ring: hit.ring, sector: hit.sector,
-      x: hit.point.x, y: hit.point.y, nx: hit.normal.x, ny: hit.normal.y, vx, vy,
+      x: hit.point.x, y: hit.point.y, nx: hit.normal.x, ny: hit.normal.y, vx, vy, siphoned,
       tangentialX: -(hit.point.y - CONFIG.castle.y) * ring.speed, tangentialY: (hit.point.x - CONFIG.castle.x) * ring.speed });
   }
   private finishOutcomes(died: boolean): void {
@@ -506,7 +497,6 @@ export class Game {
     if (died || this.coreHit) {
       this.ship.thrusting = false; this.ship.braking = false;
       this.ship.stun = 0; this.ship.zapCooldown = 0;
-      this.ship.heat = 0; this.ship.overheat = 0; this.ship.heatCoolDelay = 0;
       this.ship.boostTimer = 0; this.ship.boostCooldown = 0;
       this.clearFireBuffer(); this.events.push({ type: 'clear-input' });
     }

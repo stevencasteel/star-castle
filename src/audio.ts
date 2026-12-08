@@ -81,30 +81,32 @@ export class Synth {
     const died = events.some((event) => event.type === 'death');
     for (const event of events) {
       if (event.type === 'reset') this.silence();
-      if (event.type === 'fire') {
-        const pitch = 1 + event.heat * 0.25;
-        this.tone(1080 * pitch, 320 * pitch, CONFIG.feedback.shotDuration, CONFIG.feedback.shotGain, 'triangle', 0, 0, panFor(event.x));
-      }
-      if (event.type === 'overheat') {
-        this.noise(4400, 600, A.overheatDuration, A.overheatGain, 1, panFor(event.x));
-        this.tone(240, 110, A.overheatDuration * 0.7, A.overheatGain * 0.7, 'sawtooth', 1, 0, panFor(event.x));
-      }
+      if (event.type === 'fire') this.tone(1080, 320, CONFIG.feedback.shotDuration, CONFIG.feedback.shotGain, 'triangle', 0, 0, panFor(event.x));
       if (event.type === 'boost') {
         this.tone(140, 520, A.boostDuration, A.boostGain, 'triangle', 1, 0, panFor(event.x));
         this.noise(1600, 4200, A.boostDuration * 0.8, A.boostGain * 0.6, 1, panFor(event.x));
       }
-      if (event.type === 'lock-drop') {
-        // Three rising sonar pips mark the fixed 1.0 s strike warning.
-        const pan = panFor(event.x);
-        this.tone(740, 740, A.lockPipDuration, A.lockPipGain, 'sine', 2, 0, pan);
-        this.tone(920, 920, A.lockPipDuration, A.lockPipGain, 'sine', 2, 0.33, pan);
-        this.tone(1160, 1160, A.lockPipDuration, A.lockPipGain * 1.15, 'sine', 2, 0.66, pan);
+      if (event.type === 'phase-charge') {
+        // Three rising warbly pulses mark the fixed 1.1 s barrier-piercing telegraph.
+        this.tone(190, 260, A.phaseChargeDuration, A.phaseChargeGain, 'sine', 2, 0);
+        this.tone(260, 360, A.phaseChargeDuration, A.phaseChargeGain * 1.1, 'sine', 2, 0.36);
+        this.tone(360, 520, A.phaseChargeDuration * 1.4, A.phaseChargeGain * 1.25, 'triangle', 2, 0.72);
       }
-      if (event.type === 'lock-blast' && !died && !castleKill) {
+      if (event.type === 'phase-fire' && !died && !castleKill) {
         const pan = panFor(event.x);
-        this.tone(140, 38, A.lockBlastDuration, A.lockBlastGain, 'sawtooth', 2, 0, pan);
-        this.noise(2400, 180, A.lockBlastDuration, A.lockBlastGain * 0.65, 2, pan);
+        this.tone(210, 58, A.phaseFireDuration, A.phaseFireGain, 'triangle', 2, 0, pan);
+        this.tone(540, 145, A.phaseFireDuration * 0.85, A.phaseFireGain * 0.55, 'sine', 2, 0.02, pan);
+        this.noise(1800, 260, A.phaseFireDuration * 0.75, A.phaseFireGain * 0.45, 2, pan);
         this.duck();
+      }
+      if (event.type === 'blob-pierce' && !died && !castleKill) {
+        // Shimmering phase-warp thrum as the energy blob crosses each shield ring.
+        const pan = panFor(event.x);
+        this.tone(260 + event.ring * 60, 540 + event.ring * 80, A.blobPierceDuration, A.blobPierceGain, 'sine', 1, 0, pan);
+        this.tone(135, 78, A.blobPierceDuration, A.blobPierceGain * 0.7, 'triangle', 1, 0, pan);
+      }
+      if (event.type === 'phase-absorb') {
+        this.tone(560, 310, A.absorbDuration * 1.4, A.absorbGain * 1.5, 'sine', 0, 0, panFor(event.x));
       }
       if (event.type === 'core-hit' && !castleKill) {
         this.tone(260, 70, A.coreHitDuration, A.coreHitGain, 'triangle', 1);

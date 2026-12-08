@@ -1,7 +1,7 @@
 import { ACTIONS, BINDINGS, CONFIG, PALETTE, TAU } from './config';
 import type { Action } from './config';
 import { angleDelta, wrappedDelta, WRAP_STEPS } from './math';
-import { sparkAt } from './threats';
+import { blobAt, sparkAt } from './threats';
 import { reactorPhase, thrustAuthority } from './game';
 import { WarpGrid } from './grid';
 import type { Game, GameEvent, Ship } from './game';
@@ -130,7 +130,9 @@ export class Renderer {
       else if (event.type === 'spark-kill') g.impulse(event.x, event.y, 120, 90);
       else if (event.type === 'spark-detach') g.impulse(event.x, event.y, 55, 65);
       else if (event.type === 'boost') g.impulse(event.x, event.y, 160, 110);
-      else if (event.type === 'lock-blast') g.impulse(event.x, event.y, 340, 180);
+      else if (event.type === 'phase-charge') g.impulse(CONFIG.castle.x, CONFIG.castle.y, -220, 240);
+      else if (event.type === 'phase-fire') g.impulse(event.x, event.y, 320, 210);
+      else if (event.type === 'blob-pierce') g.impulse(event.x, event.y, 260, 150);
       else if (event.type === 'cannon-fire') g.impulse(event.x, event.y, 90, 90);
       else if (event.type === 'death') g.impulse(event.x, event.y, 380, 220);
       else if (event.type === 'zap' || event.type === 'discharge') g.impulse(event.x, event.y, 110, 90);
@@ -152,14 +154,8 @@ export class Renderer {
       } else if (event.type === 'fire') {
         this.weapon = CONFIG.feedback.weaponRecovery;
         this.kickX -= Math.cos(event.angle) * 1.2; this.kickY -= Math.sin(event.angle) * 1.2;
-        this.pulse(event.x, event.y, CONFIG.feedback.muzzleDuration, CONFIG.feedback.muzzleStart, CONFIG.feedback.muzzleEnd, event.heat > 0.7 ? PALETTE.warning : PALETTE.playerAccent);
+        this.pulse(event.x, event.y, CONFIG.feedback.muzzleDuration, CONFIG.feedback.muzzleStart, CONFIG.feedback.muzzleEnd, PALETTE.playerAccent);
         this.triedFire = true;
-      } else if (event.type === 'overheat') {
-        this.pulse(event.x, event.y, 0.25, 6, 22, PALETTE.hostile);
-        for (let i = 0; i < 8; i++) {
-          const angle = Math.random() * TAU; const speed = 35 + Math.random() * 55;
-          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.26, color: PALETTE.warning, size: 2.5, angle, spin: 0 });
-        }
       } else if (event.type === 'boost') {
         this.pulse(event.x, event.y, 0.28, 6, 32, PALETTE.playerAccent);
         for (let i = 0; i < 10; i++) {
@@ -167,16 +163,32 @@ export class Renderer {
           const speed = 90 + Math.random() * 110;
           this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.22, color: PALETTE.playerAccent, size: 2.5, angle, spin: 0 });
         }
-      } else if (event.type === 'lock-drop') {
-        this.pulse(event.x, event.y, 0.28, CONFIG.lock.blastRadius + 14, CONFIG.lock.blastRadius, PALETTE.hostile);
-      } else if (event.type === 'lock-blast') {
-        this.pulse(event.x, event.y, 0.35, 10, CONFIG.lock.blastRadius + 16, PALETTE.hostile, true);
-        this.shake(2.2, 0.2);
-        this.screenFlash(PALETTE.hostile, 0.08, 0.45);
-        for (let i = 0; i < 12; i++) {
-          const angle = i * TAU / 12 + Math.random() * 0.2;
-          const speed = 80 + Math.random() * 120;
-          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.3, color: i % 2 === 0 ? PALETTE.hostile : PALETTE.warning, size: 3, angle, spin: 0 });
+      } else if (event.type === 'phase-charge') {
+        this.pulse(CONFIG.castle.x, CONFIG.castle.y, 0.45, 76, CONFIG.castle.coreRadius, PALETTE.phase, true);
+      } else if (event.type === 'phase-fire') {
+        this.pulse(event.x, event.y, 0.42, 10, 56, PALETTE.phase, true);
+        this.pulse(CONFIG.castle.x, CONFIG.castle.y, 0.36, CONFIG.castle.coreRadius, 92, PALETTE.hostile, true);
+        this.shake(2.0, 0.18);
+        this.screenFlash(PALETTE.phase, 0.08, 0.5);
+        for (let i = 0; i < 10; i++) {
+          const angle = event.angle + (Math.random() - 0.5) * 1.2;
+          const speed = 70 + Math.random() * 110;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, lifetime: 0.28, color: i % 2 === 0 ? PALETTE.phase : PALETTE.warning, size: 3, angle, spin: 0 });
+        }
+      } else if (event.type === 'phase-absorb') {
+        this.grid.impulse(event.x, event.y, 90, 80);
+        this.pulse(event.x, event.y, 0.16, 4, 16, PALETTE.phase);
+      } else if (event.type === 'blob-pierce') {
+        // Warped ripple right on the shield barrier as the energy blob crosses it.
+        const color = RING_COLORS[event.ring] ?? PALETTE.shieldOuter;
+        this.pulse(event.x, event.y, 0.38, 8, 44, PALETTE.phase, true);
+        this.pulse(event.x, event.y, 0.28, 6, 28, color);
+        const tangent = Math.atan2(event.y - CONFIG.castle.y, event.x - CONFIG.castle.x) + Math.PI / 2;
+        for (let i = 0; i < 6; i++) {
+          const side = i % 2 === 0 ? 1 : -1;
+          const direction = tangent + (side < 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.5;
+          const speed = 55 + Math.random() * 75;
+          this.particle({ x: event.x, y: event.y, vx: Math.cos(direction) * speed, vy: Math.sin(direction) * speed, age: 0, lifetime: 0.26, color: i < 3 ? PALETTE.phase : color, size: 2.8, angle: direction, spin: 0 });
         }
       } else if (event.type === 'zap') {
         this.plume = 0; this.thrustAge = 0; this.emission = 0;
@@ -238,7 +250,7 @@ export class Renderer {
         const broken = event.type === 'segment-break';
         if (broken) this.shake(CONFIG.feedback.breakShake, CONFIG.feedback.breakShakeTime);
         const color = RING_COLORS[event.ring] ?? PALETTE.shieldOuter;
-        this.pulse(event.x, event.y, CONFIG.feedback.hitFlash, 5, 0, PALETTE.player);
+        this.pulse(event.x, event.y, CONFIG.feedback.hitFlash, 5, 0, event.siphoned ? PALETTE.phase : PALETTE.player);
         const count = broken ? CONFIG.feedback.breakFragments : CONFIG.feedback.hitFlecks;
         for (let i = 0; i < count; i++) {
           const incoming = Math.hypot(event.vx, event.vy) || 1;
@@ -249,6 +261,17 @@ export class Renderer {
             vy: Math.sin(direction) * speed + (broken ? event.tangentialY : 0),
             age: 0, lifetime: broken ? CONFIG.feedback.breakLifetime : CONFIG.feedback.hitLifetime,
             color, size: broken ? 3 + Math.random() * 3 : 2, angle: direction, spin: (Math.random() - 0.5) * 10 });
+        }
+        // Stationary shield spam visibly siphons phase energy inward to the core.
+        if (event.siphoned) {
+          const toCore = Math.atan2(CONFIG.castle.y - event.y, CONFIG.castle.x - event.x);
+          const dist = Math.hypot(CONFIG.castle.x - event.x, CONFIG.castle.y - event.y);
+          const speed = Math.max(180, dist * 3.2);
+          for (let i = 0; i < 2; i++) {
+            const spread = toCore + (Math.random() - 0.5) * 0.25;
+            this.particle({ x: event.x, y: event.y, vx: Math.cos(spread) * speed, vy: Math.sin(spread) * speed,
+              age: 0, lifetime: Math.min(0.32, dist / speed), color: PALETTE.phase, size: 3.5, angle: spread, spin: 0 });
+          }
         }
       } else if (event.type === 'death') {
         this.particles.splice(0, Math.max(0, this.particles.length + CONFIG.feedback.deathFragments - CONFIG.limits.particles));
@@ -356,8 +379,21 @@ export class Renderer {
     this.lifeLoss = Math.max(0, this.lifeLoss - dt);
     this.cannonRecoil = Math.max(0, this.cannonRecoil - dt);
     this.flash = Math.max(0, this.flash - dt);
+    const phase = game.threats.phase;
     const baseWell = game.round >= CONFIG.gravity.fromRound ? 1.15 : 0.6;
-    this.grid.setWell(game.castleAlive ? baseWell + reactorPhase(game.coreHealth) * 0.45 : 0.2);
+    const chargeWell = game.castleAlive && phase.mode !== 'idle' ? 0.9 * (phase.elapsed / CONFIG.phaseBlob.warning) : 0;
+    this.grid.setWell(game.castleAlive ? baseWell + reactorPhase(game.coreHealth) * 0.45 + chargeWell : 0.2);
+    // Space continuously warps around the charging core and each traveling phase blob.
+    if (game.castleAlive) {
+      if (phase.mode !== 'idle' && !reducedMotion) {
+        const p = phase.elapsed / CONFIG.phaseBlob.warning;
+        this.grid.impulse(CONFIG.castle.x, CONFIG.castle.y, -48 * p, 190);
+      }
+      for (const blob of game.threats.blobs) {
+        const wobble = reducedMotion ? -28 : -68 - 26 * Math.sin(this.presentationTime * 15 + blob.id);
+        this.grid.impulse(blob.x, blob.y, wobble, 115);
+      }
+    }
     this.grid.update(reducedMotion ? dt * 0.5 : dt, this.presentationTime);
     const kickDecay = Math.exp(-dt * 18); this.kickX *= kickDecay; this.kickY *= kickDecay;
     this.zoom = Math.max(0, this.zoom - dt / 0.6);
@@ -472,8 +508,8 @@ export class Renderer {
     this.drawGravityField(game, reducedMotion);
     this.castle(game, alpha);
     this.effects(reducedMotion);
-    this.drawStrikes(game, reducedMotion);
     this.threats(game, alpha, reducedMotion);
+    this.drawPhaseBlobs(game, alpha, reducedMotion);
     this.drawShots(game, alpha);
     this.shipTrail();
     const ship = game.ship;
@@ -486,12 +522,13 @@ export class Renderer {
       for (const sy of WRAP_STEPS) {
         const wx = x + sx * CONFIG.arena.width; const wy = y + sy * CONFIG.arena.height;
         if (wx < -44 || wx > CONFIG.arena.width + 44 || wy < -44 || wy > CONFIG.arena.height + 44) continue;
-        this.drawShip(wx, wy, ship, game.playable, game.threats.lockProgress, reducedMotion);
+        this.drawShip(wx, wy, ship, game.playable, game.threats.phase.charge, reducedMotion);
         this.drawLockScanner(wx, wy, game, reducedMotion);
       }
     }
     this.rebuildWarnings(game);
     this.cannonTelegraph(game);
+    this.drawPhaseTelegraph(game, alpha, reducedMotion);
     this.floatTexts();
     c.restore();
     this.bloomPass();
@@ -544,62 +581,140 @@ export class Renderer {
     c.setLineDash([]); c.restore();
   }
 
-  private drawStrikes(game: Game, reducedMotion: boolean): void {
-    if (!game.castleAlive || game.threats.strikes.length === 0) return;
+  /** Draw a closed warbly contour using harmonic perturbations around a circle. */
+  private traceWarble(radius: number, seed: number, time: number, amp: number): void {
     const c = this.ctx;
-    const R = CONFIG.lock.blastRadius;
-    for (const strike of game.threats.strikes) {
-      if (strike.warning > 0) {
-        const progress = 1 - strike.warning / CONFIG.lock.warning;
-        // Tether from core to pinned strike zone makes the source unmistakable.
-        c.save(); c.globalAlpha = 0.18 + progress * 0.25; c.setLineDash([5, 7]);
-        c.beginPath(); c.moveTo(CONFIG.castle.x, CONFIG.castle.y); c.lineTo(strike.x, strike.y);
-        c.strokeStyle = PALETTE.hostile; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.restore();
-        for (const sx of WRAP_STEPS) for (const sy of WRAP_STEPS) {
-          const x = strike.x + sx * CONFIG.arena.width; const y = strike.y + sy * CONFIG.arena.height;
-          if (x < -R - 10 || x > CONFIG.arena.width + R + 10 || y < -R - 10 || y > CONFIG.arena.height + R + 10) continue;
-          c.save(); c.translate(x, y);
-          c.fillStyle = PALETTE.hostile; c.globalAlpha = 0.07 + progress * 0.16;
-          c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
-          c.globalAlpha = 0.85; c.setLineDash([7, 5]);
-          if (!reducedMotion) c.lineDashOffset = -this.presentationTime * 36;
-          c.beginPath(); c.arc(0, 0, R, 0, TAU); this.stroke(PALETTE.hostile, CONFIG.feedback.silhouetteStroke, false);
-          c.setLineDash([]); c.lineDashOffset = 0;
-          // Converging inner countdown ring hits center precisely at detonation.
-          const inner = Math.max(4, R * (1 - progress));
-          c.globalAlpha = 0.95; c.beginPath(); c.arc(0, 0, inner, 0, TAU);
-          this.stroke(PALETTE.warning, CONFIG.feedback.emphasisStroke);
-          c.beginPath(); c.moveTo(-8, 0); c.lineTo(8, 0); c.moveTo(0, -8); c.lineTo(0, 8);
-          this.stroke(PALETTE.hostile, CONFIG.feedback.secondaryStroke, false);
-          c.restore();
-        }
-      } else if (strike.active > 0) {
-        const fade = strike.active / CONFIG.lock.activeDuration;
-        for (const sx of WRAP_STEPS) for (const sy of WRAP_STEPS) {
-          const x = strike.x + sx * CONFIG.arena.width; const y = strike.y + sy * CONFIG.arena.height;
-          if (x < -R - 10 || x > CONFIG.arena.width + R + 10 || y < -R - 10 || y > CONFIG.arena.height + R + 10) continue;
-          c.save(); c.translate(x, y);
-          c.fillStyle = PALETTE.hostile; c.globalAlpha = 0.55 * fade;
-          c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
-          c.globalAlpha = fade; c.beginPath(); c.arc(0, 0, R, 0, TAU);
-          this.stroke(PALETTE.warning, CONFIG.feedback.emphasisStroke);
-          c.restore();
-        }
+    const steps = 20;
+    c.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const theta = (i / steps) * TAU;
+      const r = radius + amp * (Math.sin(theta * 3 + time * 8 + seed) * 0.65 + Math.cos(theta * 5 - time * 11 + seed * 1.7) * 0.35);
+      const px = Math.cos(theta) * r; const py = Math.sin(theta) * r;
+      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.closePath();
+  }
+
+  /** Unmistakable telegraph: wavy phase beam piercing all 3 barriers + growing core blob. */
+  private drawPhaseTelegraph(game: Game, alpha: number, reducedMotion: boolean): void {
+    const phase = game.threats.phase;
+    if (!game.castleAlive || phase.mode === 'idle') return;
+    const c = this.ctx;
+    const progress = Math.min(1, phase.elapsed / CONFIG.phaseBlob.warning);
+    const locked = phase.mode === 'locked';
+    const angle = locked ? phase.angle : phase.previousAngle + angleDelta(phase.previousAngle, phase.angle) * alpha;
+    const t = reducedMotion ? 0 : this.presentationTime;
+    const muzzle = CONFIG.castle.barrelLength;
+
+    c.save(); c.translate(CONFIG.castle.x, CONFIG.castle.y);
+    // Warbly violet distortion barrier wrapping the core while charging the phase blob.
+    this.traceWarble(CONFIG.castle.coreRadius + 6, 4.2, t, reducedMotion ? 0.8 : 2.2);
+    c.fillStyle = 'rgba(217, 107, 255, 0.14)'; c.globalAlpha = 0.7 + progress * 0.3; c.fill();
+    this.stroke(locked ? PALETTE.warning : PALETTE.phase, locked ? CONFIG.feedback.emphasisStroke : CONFIG.feedback.silhouetteStroke);
+    c.rotate(angle);
+    // Wavy barrier-piercing sightline straight through the shields to the arena edge.
+    const beamLen = 560;
+    const waveAmp = reducedMotion ? 0 : (locked ? 3.5 : 5.5) * (0.6 + 0.4 * progress);
+    const grad = c.createLinearGradient(muzzle, 0, beamLen, 0);
+    grad.addColorStop(0, `rgba(217, 107, 255, ${locked ? 0.92 : 0.35 + progress * 0.45})`);
+    grad.addColorStop(0.55, `rgba(255, 120, 79, ${locked ? 0.55 : 0.2 + progress * 0.25})`);
+    grad.addColorStop(1, 'rgba(217, 107, 255, 0)');
+    c.strokeStyle = grad;
+    c.lineWidth = locked ? 2.5 + (reducedMotion ? 0 : Math.sin(t * 32) * 0.8) : 1.5;
+    if (!locked) c.setLineDash([8, 6]);
+    c.beginPath();
+    for (let x = muzzle; x <= beamLen; x += 14) {
+      const y = waveAmp * Math.sin(x * 0.055 - t * 18);
+      if (x === muzzle) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.stroke(); c.setLineDash([]);
+
+    // Highlight every shield ring the phase beam will punch through.
+    for (const ring of game.rings) {
+      if (!ring.segments.some((s) => s.hp > 0)) continue;
+      const pulseR = 6 + progress * 5 + (reducedMotion ? 0 : Math.sin(t * 22 + ring.radius) * 1.5);
+      c.globalAlpha = locked ? 0.95 : 0.45 + progress * 0.4;
+      c.beginPath(); c.arc(ring.radius, 0, pulseR, 0, TAU);
+      this.stroke(PALETTE.phase, locked ? CONFIG.feedback.silhouetteStroke : CONFIG.feedback.secondaryStroke, false);
+    }
+
+    // Contracting phase arcs pulling energy into the launch point.
+    const gather = 26 * (1 - progress) + CONFIG.phaseBlob.radius;
+    c.globalAlpha = 0.4 + progress * 0.55;
+    for (let i = 0; i < 3; i++) {
+      const a = (reducedMotion ? 0 : t * 4.5) + i * TAU / 3;
+      c.beginPath(); c.arc(muzzle, 0, gather, a, a + 0.85);
+      this.stroke(locked ? PALETTE.warning : PALETTE.phase, CONFIG.feedback.silhouetteStroke, false);
+    }
+
+    // Growing warbly energy blob forming at the muzzle before launch.
+    c.save(); c.translate(muzzle, 0);
+    const blobR = 4 + progress * (CONFIG.phaseBlob.radius - 4);
+    this.traceWarble(blobR, 1.3, t, reducedMotion ? 0.6 : 1.8 * progress);
+    c.fillStyle = locked ? 'rgba(255, 197, 106, 0.7)' : 'rgba(217, 107, 255, 0.55)';
+    c.globalAlpha = 0.85; c.fill();
+    this.stroke(locked ? PALETTE.warning : PALETTE.phase, locked ? CONFIG.feedback.emphasisStroke : CONFIG.feedback.silhouetteStroke);
+    c.restore();
+    c.restore();
+  }
+
+  /** Render slow, space-warping, barrier-piercing energy blobs. */
+  private drawPhaseBlobs(game: Game, alpha: number, reducedMotion: boolean): void {
+    if (!game.castleAlive || game.threats.blobs.length === 0) return;
+    const c = this.ctx;
+    const R = CONFIG.phaseBlob.radius;
+    const t = reducedMotion ? 0 : this.presentationTime;
+    for (const blob of game.threats.blobs) {
+      const pose = blobAt(blob, alpha);
+      c.save(); c.translate(pose.x, pose.y);
+
+      // Trailing space-warp wake rings behind the slow-moving blob.
+      const backX = -Math.cos(pose.angle); const backY = -Math.sin(pose.angle);
+      for (let i = 1; i <= 2; i++) {
+        const lag = i * 11;
+        c.globalAlpha = 0.28 / i;
+        c.beginPath(); c.arc(backX * lag, backY * lag, R + 3 + i * 3, 0, TAU);
+        this.stroke(PALETTE.phase, 1.5, false);
       }
+
+      // Outer distortion halo.
+      c.globalAlpha = 0.22;
+      const halo = c.createRadialGradient(0, 0, R * 0.4, 0, 0, R + 14);
+      halo.addColorStop(0, 'rgba(217, 107, 255, 0.75)');
+      halo.addColorStop(0.55, 'rgba(255, 120, 79, 0.3)');
+      halo.addColorStop(1, 'rgba(217, 107, 255, 0)');
+      c.fillStyle = halo; c.beginPath(); c.arc(0, 0, R + 14, 0, TAU); c.fill();
+
+      // Main warbly energy membrane.
+      c.globalAlpha = 1;
+      this.traceWarble(R, blob.id * 2.1, t, reducedMotion ? 1.0 : 2.8);
+      const fill = c.createRadialGradient(0, 0, 1, 0, 0, R + 2);
+      fill.addColorStop(0, '#FFF2D2');
+      fill.addColorStop(0.42, PALETTE.hostile);
+      fill.addColorStop(0.85, PALETTE.phase);
+      fill.addColorStop(1, 'rgba(217, 107, 255, 0.3)');
+      c.fillStyle = fill; c.fill();
+      this.stroke(PALETTE.phase, CONFIG.feedback.silhouetteStroke);
+
+      // Counter-phase inner wobble ring + bright nucleus for clear silhouette.
+      this.traceWarble(R * 0.56, blob.id * 3.7 + 4, -t * 1.2, reducedMotion ? 0.5 : 1.5);
+      this.stroke(PALETTE.warning, CONFIG.feedback.secondaryStroke, false);
+      c.fillStyle = '#FFF7E0'; c.beginPath(); c.arc(0, 0, 3.5, 0, TAU); c.fill();
+      c.restore();
     }
   }
 
   private drawLockScanner(x: number, y: number, game: Game, reducedMotion: boolean): void {
-    const progress = game.threats.lockProgress;
-    if (!game.playable || !game.castleAlive || progress <= 0.2) return;
+    const phase = game.threats.phase;
+    if (!game.playable || !game.castleAlive || phase.mode !== 'idle' || phase.charge <= 0.35) return;
     const c = this.ctx;
-    const t = (progress - 0.2) / 0.8;
-    const radius = CONFIG.feedback.lockBracketRadius + (1 - t) * 16;
-    const color = t > 0.65 ? PALETTE.hostile : PALETTE.warning;
+    const t = (phase.charge - 0.35) / 0.65;
+    const radius = CONFIG.feedback.lockBracketRadius + (1 - t) * 14;
+    const color = t > 0.6 ? PALETTE.phase : PALETTE.warning;
     c.save(); c.translate(x, y);
     if (!reducedMotion) c.rotate(Math.PI / 4 + t * 0.6);
     else c.rotate(Math.PI / 4);
-    c.globalAlpha = 0.35 + t * 0.65;
+    c.globalAlpha = 0.3 + t * 0.65;
     c.beginPath();
     for (let i = 0; i < 4; i++) {
       const a = i * Math.PI / 2;
@@ -608,7 +723,7 @@ export class Renderer {
       c.lineTo(ca * radius, sa * radius);
       c.lineTo(ca * (radius + 5) + sa * 4, sa * (radius + 5) - ca * 4);
     }
-    this.stroke(color, t > 0.65 ? CONFIG.feedback.silhouetteStroke : CONFIG.feedback.secondaryStroke, false);
+    this.stroke(color, t > 0.6 ? CONFIG.feedback.silhouetteStroke : CONFIG.feedback.secondaryStroke, false);
     c.restore();
   }
 
@@ -841,6 +956,13 @@ export class Renderer {
       c.globalAlpha = Math.pow(this.coreAccent / CONFIG.feedback.coreHit, 3);
       c.beginPath(); c.arc(0, 0, CONFIG.castle.coreRadius, 0, TAU); this.stroke(PALETTE.player, CONFIG.feedback.silhouetteStroke, false);
     }
+    // Subtle growing phase ring around the core while camp/spam charge builds.
+    if (!reconstructing && (game.threats.phase.charge > 0.15 || game.threats.phase.mode !== 'idle')) {
+      const level = game.threats.phase.mode !== 'idle' ? 1 : game.threats.phase.charge;
+      c.globalAlpha = visibility * (0.25 + level * 0.65);
+      c.beginPath(); c.arc(0, 0, CONFIG.castle.coreRadius + 4, -Math.PI / 2, -Math.PI / 2 + TAU * level);
+      this.stroke(PALETTE.phase, CONFIG.feedback.silhouetteStroke, false);
+    }
     c.restore();
     c.globalAlpha = visibility;
     const cannon = game.threats.cannon;
@@ -1007,19 +1129,20 @@ export class Renderer {
     c.restore();
   }
 
-  // Red edge pulse while the cannon is locked on, a strike is imminent, or rings warn of reversal.
+  // Edge pulse while the cannon is locked on, a phase blob is locked, or rings warn of reversal.
   private danger(game: Game, reducedMotion: boolean): void {
     const cannon = game.threats.cannon;
     const locked = game.castleAlive && game.playable && cannon.mode === 'locked';
-    const strikeWarn = game.castleAlive && game.threats.strikes.some((s) => s.warning > 0);
+    const phaseLocked = game.castleAlive && game.playable && game.threats.phase.mode === 'locked';
     const reversing = game.castleAlive && game.playable && game.reverseWarned;
-    const amount = locked ? 0.28 : strikeWarn ? 0.22 : reversing ? 0.16 : 0;
+    const amount = locked ? 0.28 : phaseLocked ? 0.24 : reversing ? 0.16 : 0;
     if (amount === 0) return;
     const c = this.ctx;
     const pulse = reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(this.presentationTime * 24);
     const W = CONFIG.arena.width; const H = CONFIG.arena.height; const top = CONFIG.arena.hud;
+    const rgb = phaseLocked && !locked ? '217, 107, 255' : '255, 70, 50';
     const edge = c.createRadialGradient(W / 2, top + H / 2, H * 0.42, W / 2, top + H / 2, H * 0.8);
-    edge.addColorStop(0, 'rgba(255, 70, 50, 0)'); edge.addColorStop(1, `rgba(255, 70, 50, ${amount * pulse})`);
+    edge.addColorStop(0, `rgba(${rgb}, 0)`); edge.addColorStop(1, `rgba(${rgb}, ${amount * pulse})`);
     c.save(); c.fillStyle = edge; c.fillRect(0, top, W, H); c.restore();
   }
 
@@ -1055,7 +1178,7 @@ export class Renderer {
     c.restore();
   }
 
-  private drawShip(x: number, y: number, ship: Ship, playable: boolean, lockProgress: number, reducedMotion: boolean): void {
+  private drawShip(x: number, y: number, ship: Ship, playable: boolean, phaseCharge: number, reducedMotion: boolean): void {
     const c = this.ctx;
     c.save(); c.translate(x, y); c.rotate(ship.angle);
     const authority = thrustAuthority(ship.stun);
@@ -1099,13 +1222,6 @@ export class Renderer {
       c.moveTo(6 - offset, -2); c.lineTo(10 - offset, 0); c.lineTo(6 - offset, 2);
       this.stroke(PALETTE.playerAccent, CONFIG.feedback.secondaryStroke, false); c.globalAlpha = 1;
     }
-    if (playable && (ship.heat > 0.05 || ship.overheat > 0)) {
-      const span = 0.95 * ship.heat;
-      const heatColor = ship.overheat > 0 ? PALETTE.hostile : ship.heat > 0.65 ? PALETTE.warning : PALETTE.playerAccent;
-      c.globalAlpha = ship.overheat > 0 && !reducedMotion ? 0.55 + 0.45 * Math.sin(this.presentationTime * 28) : 0.85;
-      c.beginPath(); c.arc(0, 0, 17, Math.PI - span, Math.PI + span);
-      this.stroke(heatColor, CONFIG.feedback.silhouetteStroke, false); c.globalAlpha = 1;
-    }
     if (ship.protection > 0) {
       const length = 5 * Math.min(1, ship.protection / 0.3);
       c.beginPath();
@@ -1136,11 +1252,9 @@ export class Renderer {
     if (playable) {
       const tag = ship.stun > 0
         ? { text: authority === 0 ? 'SHORTED' : 'SPUTTERING', color: PALETTE.warning }
-        : ship.overheat > 0
-          ? { text: 'OVERHEAT', color: PALETTE.hostile }
-          : lockProgress > 0.65
-            ? { text: 'LOCK', color: PALETTE.hostile }
-            : undefined;
+        : phaseCharge > 0.75
+          ? { text: 'LOCK', color: PALETTE.phase }
+          : undefined;
       if (tag) {
         c.save(); c.textAlign = 'center';
         this.text(tag.text, x, y + 36, tag.color, 11, 700);
@@ -1225,34 +1339,27 @@ export class Renderer {
       this.hintGroup(276, ['brake'], 'Brake', input, reducedMotion, 2);
       this.hintGroup(390, ['boost'], 'Boost', input, reducedMotion, 3);
       this.hintGroup(504, ['fire'], 'Fire', input, reducedMotion, 4);
-      this.text('Keep moving · burst fire', 622, 788, PALETTE.textMuted, 13);
-      this.text('Hit charging core: ×2 & cool', 622, 804, PALETTE.warning, 13);
+      this.text('Keep moving · dodge phase blobs', 622, 788, PALETTE.textMuted, 13);
+      this.text('Hit charging core: ×2 damage', 622, 804, PALETTE.warning, 13);
       c.restore();
     } else {
       this.text(`${BINDINGS.hint.label} controls · ${BINDINGS.restart.label} restart`, 16, 799, PALETTE.textMuted);
       if (game.playable && game.ship.stun > 0) {
         c.textAlign = 'center';
         this.text(thrustAuthority(game.ship.stun) === 0 ? 'THRUSTERS SHORTED · SHOTS ½ SPEED' : 'THRUSTERS SPUTTERING · SHOTS ½ SPEED', 480, 799, PALETTE.warning, 12);
-      } else if (game.playable && game.ship.overheat > 0) {
+      } else if (game.castleAlive && game.threats.phase.mode !== 'idle') {
         c.textAlign = 'center';
-        this.text('WEAPON OVERHEATED · VENTING', 480, 799, PALETTE.hostile, 12, 700);
+        this.text('PHASE BLOB CHARGING · PIERCES SHIELDS', 480, 799, PALETTE.phase, 12, 700);
       } else {
-        // Compact weapon heat & V-boost instrument strip in the reserved footer center.
+        // Centered V-boost readiness gauge in the reserved footer band.
         c.textAlign = 'left';
-        this.text('HEAT', 318, 799, PALETTE.textMuted, 12);
-        c.beginPath(); c.rect(356, 790, 92, 10);
-        this.stroke(PALETTE.textMuted, 1, false);
-        if (game.playable && game.ship.heat > 0) {
-          c.fillStyle = game.ship.heat > 0.65 ? PALETTE.warning : PALETTE.playerAccent;
-          c.fillRect(357, 791, Math.round(90 * game.ship.heat), 8);
-        }
         const ready = game.playable && game.ship.boostCooldown <= 0 && game.ship.stun <= 0;
-        this.text(`${BINDINGS.boost.label} BOOST`, 470, 799, ready ? PALETTE.playerAccent : PALETTE.textMuted, 12);
-        c.beginPath(); c.rect(528, 790, 64, 10);
+        this.text(`${BINDINGS.boost.label} BOOST`, 410, 799, ready ? PALETTE.playerAccent : PALETTE.textMuted, 12);
+        c.beginPath(); c.rect(470, 790, 80, 10);
         this.stroke(ready ? PALETTE.playerAccent : PALETTE.textMuted, 1, false);
         const charge = game.playable ? 1 - game.ship.boostCooldown / CONFIG.boost.cooldown : 0;
         c.fillStyle = ready ? PALETTE.playerAccent : PALETTE.textMuted;
-        c.fillRect(529, 791, Math.round(62 * Math.max(0, Math.min(1, charge))), 8);
+        c.fillRect(471, 791, Math.round(78 * Math.max(0, Math.min(1, charge))), 8);
       }
       c.textAlign = 'right'; this.accentedText(`${BINDINGS.mute.label} sound ${muted ? 'off' : 'on'}`, 944, 799, Math.pow(this.muteAccent / CONFIG.feedback.statusAccent, 3), PALETTE.textMuted); c.textAlign = 'left';
     }
