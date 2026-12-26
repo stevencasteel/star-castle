@@ -1,11 +1,12 @@
 // The nesting doll: a round wooden thief with a smaller, quicker one inside, and perhaps one more inside that. It leaps at
 // where you stand; a mark on the ground shows where it comes down. After its last leap it wobbles, and that is when to go
-// at it. How much life it has left says which of them you see. Any land may invite it.
+// at it. Stand so that she comes down on a toy of the land, and it cracks a whole shell at once. How much life it has left says which of them you see. Any land may invite it.
 import { clamp } from '../../math/index.ts';
 import type { Foe, World } from '../model/index.ts';
 import { outside } from '../model/index.ts';
 import type { Kind } from './country.ts';
-import { become, daze, pullTo, reel, roll, slow, warn } from './foes.ts';
+import { HERE } from './country.ts';
+import { become, daze, hitFoe, pullTo, reel, roll, slow, warn } from './foes.ts';
 import { hasTurn } from './hollows.ts';
 import { hurtTop } from './hurt.ts';
 import { splash } from './paint.ts';
@@ -15,12 +16,14 @@ import { MOVE } from './tuning.ts';
 /** Smallest first: how big it is, what it takes, its leaps in a row, how long each and the crouch before it are, and how
  * wide it comes down. */
 export const DOLL = {
-  r: [21, 31, 43],
-  life: [7, 10, 13],
-  leaps: [3, 2, 1],
-  crouch: [0.42, 0.55, 0.75],
-  air: [0.5, 0.62, 0.8],
-  hits: [66, 98, 138],
+  r: [21, 31, 43, 60],
+  life: [7, 10, 13, 18],
+  leaps: [3, 2, 1, 2],
+  crouch: [0.42, 0.55, 0.75, 0.9],
+  air: [0.5, 0.62, 0.8, 0.95],
+  hits: [66, 98, 138, 176],
+  /** What a toy costs the last of them, who has nobody inside. */
+  trips: 4,
   /** It jumps no further than this, and sees you from here. */
   far: 420,
   sees: 640,
@@ -50,7 +53,8 @@ export interface Doll {
   popped: number;
 }
 const all = new WeakMap<Foe, Doll>();
-const insideOf = ({ life }: Foe): number => (life > dollLife(1) ? 2 : life > dollLife(0) ? 1 : 0);
+const insideOf = ({ life }: Foe): number =>
+  life > dollLife(2) ? 3 : life > dollLife(1) ? 2 : life > dollLife(0) ? 1 : 0;
 export function dollOf(foe: Foe): Doll {
   let doll = all.get(foe);
   if (!doll) {
@@ -150,6 +154,8 @@ export const doll: Kind = {
       const hits = DOLL.hits[it.inside]!;
       tell(world, 'doll-land', foe.x, foe.y, { n: it.inside, size: hits });
       if (Math.hypot(top.x - foe.x, top.y - foe.y) < hits + MOVE.r * 0.3) hurtTop(world, foe.x, foe.y);
+      const way = HERE.trips?.(world, foe);
+      if (way !== undefined) return trip(world, foe, it, way);
       it.leaps--;
       if (it.leaps > 0) aim(world, foe, it);
       else daze(foe, DOLL.sways);
@@ -160,6 +166,20 @@ export const doll: Kind = {
   struck: (_world, foe) => (isUp(foe) ? false : undefined),
   touched: (_world, foe) => isUp(foe),
 };
+
+/** She came down on something that has a will of its own: off comes the shell. The last of them is only knocked about. */
+function trip(world: World, foe: Foe, it: Doll, way: number): void {
+  tell(world, 'trip', foe.x, foe.y, { n: it.inside, angle: way });
+  // Whoever is inside jumps clear by herself.
+  if (it.inside) {
+    become(foe, 'idle');
+    return hitFoe(world, foe, foe.life - dollLife(it.inside - 1));
+  }
+  daze(foe, DOLL.sways);
+  foe.vx = Math.cos(way) * 420;
+  foe.vy = Math.sin(way) * 420;
+  hitFoe(world, foe, DOLL.trips);
+}
 
 function aim(world: World, foe: Foe, it: Doll): void {
   const { top } = world;

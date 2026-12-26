@@ -12,6 +12,8 @@ function duel(wounds: number, angle = Math.PI / 2, way = 1, seed = 7): Game {
   const game = new Game(seed, WHITE);
   game.start();
   const { world } = game;
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  world.way = 'creature';
   world.foes.length = world.stalks.length = world.drops.length = 0;
   Object.assign(world.boss, { mood: 'awake', wounds, life: 40, rest: 99, shotRest: 0 });
   const [x, y] = [Math.cos(angle) * 500, Math.sin(angle) * 500];
@@ -39,6 +41,8 @@ function battle(seed: number, hands: (world: World) => Intent) {
   const game = new Game(seed, WHITE);
   game.start();
   const { world } = game;
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  world.way = 'creature';
   world.foes.length = 0;
   Object.assign(world.top, { x: 60, y: 690, rest: 3 });
   let [woke, blades, quiet, longest] = [0, 0, 0, 0];

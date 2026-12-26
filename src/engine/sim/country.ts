@@ -38,6 +38,9 @@ export interface Kind {
 /** What lives at 0, 0. world.boss is its body, so that camera, sound, aim and warnings understand it. */
 export interface Creature {
   update(world: World, intent: Intent, dt: number): void;
+  /** The spring of a hollow that is yours has thrown you onto its head: it opens, there and then. Without this no springs
+   * come up at its rim. */
+  startled?(which: number): void;
 }
 
 /** How far you came where there is no end. */
@@ -70,6 +73,11 @@ export interface Country {
   second: readonly (readonly Born[])[];
   kinds?: Readonly<Record<string, Kind>>;
   habits?: Readonly<Record<string, Habits>>;
+  /** The last hollow has a third beat: who comes up when its second wave is nearly gone. If one of them is a somebody, the
+   * sign says her name while she is about. */
+  peak?: { born: readonly Born[]; name?: string };
+  /** A doll has come down here. If that is on a toy of this land it has her: which way she goes, or nothing. */
+  trips?(world: World, foe: Foe): number | undefined;
   /** Makes it ready, right after the world is made. */
   creature(world: World): Creature;
   /** Whatever else goes on in this land, once a tick after you have moved. */

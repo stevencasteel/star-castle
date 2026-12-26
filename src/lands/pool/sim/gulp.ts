@@ -12,9 +12,11 @@ import {
   BOSS,
   FIGHT,
   MOVE,
+  ROAD,
   addToChain,
   chance,
   fire,
+  guardsOf,
   hurtTop,
   ramDamage,
   rebound,
@@ -98,6 +100,7 @@ export class Gulp implements Creature {
       this.become('lying', 'awake');
       this.since = -0.6;
       tell(world, 'boss-wake', 0, 0);
+      if (guardsOf(world)) this.riseMoons();
     } else if (this.mood === 'lying') {
       if (since < GULP.rest[phase]! || Math.hypot(top.x, top.y) > 930 || top.down >= 0) return;
       if (!this.next.length) {
@@ -127,7 +130,7 @@ export class Gulp implements Creature {
     } else if (this.mood === 'panting' || this.mood === 'bare' || this.mood === 'choking') {
       if (since < this.lasts()) return;
       if (!pool.moons.length) {
-        raise(world, pool);
+        this.riseMoons();
         tell(world, 'ring-grow', 0, 0, { size: MOON.radii[phase]! });
       }
       this.become('lying', 'awake');
@@ -185,6 +188,28 @@ export class Gulp implements Creature {
         .filter((each) => !each.isLoose)
         .sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
     pool.fall = moon && { moon, angle: Math.atan2(at.y - moon.y, at.x - moon.x) };
+  }
+
+  /** Each hollow that still feeds it sends it one more round of moons. */
+  private riseMoons(): void {
+    const { world, pool } = this;
+    const guards = guardsOf(world);
+    raise(world, pool, guards);
+    if (guards)
+      tell(world, 'guard', 0, 0, {
+        n: guards,
+        size: Math.max(...pool.moons.map(({ place }) => MOON.radii[place]!)),
+      });
+  }
+
+  /** You on its head: it chokes, and the outermost moons lose their hold. */
+  startled(): void {
+    const { world, pool } = this;
+    this.hitHeart(ROAD.hits, true);
+    if (this.mood !== 'choking' || world.boss.reelFor < GULP.choke) return;
+    const out = Math.max(...pool.moons.map(({ place }) => place));
+    for (const moon of pool.moons)
+      if (moon.place === out && !moon.isLoose) loosen(world, moon, moon.angle + 1.9, MOON.byBolt, 0);
   }
 
   private finish(): void {

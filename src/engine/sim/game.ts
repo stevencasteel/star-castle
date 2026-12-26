@@ -17,6 +17,7 @@ import { makeDrops, updateDrops } from './drops.ts';
 import { leaveSome, makePaint, splash, updatePaint } from './paint.ts';
 import { findNearMisses, makeScore, updateScore } from './score.ts';
 import { tell } from './shared.ts';
+import { updateRoad } from './road.ts';
 import { updateShots } from './shots.ts';
 import { makeStalks, updateStalks } from './stalks.ts';
 import { makeTop, updateTop } from './top.ts';
@@ -77,6 +78,7 @@ export class Game {
       flight: { from: PLACE.overlook, to: START, lasts: FLIGHT },
       clearedAt: HOLLOWS.map(() => -1),
       secondAt: HOLLOWS.map(() => -1),
+      peakAt: -1,
       boss: makeBoss(),
       foes: makeFoes(),
       stalks: makeStalks(),
@@ -114,6 +116,7 @@ export class Game {
       const hollow = HOLLOWS[i];
       if (!isYours || !hollow) return;
       world.clearedAt[i] = world.secondAt[i] = 0;
+      if (i === HOLLOWS.length - 1) world.peakAt = 0;
       world.foes = world.foes.filter((foe) => hollowOf(foe) !== i);
       splash(world, hollow.x, hollow.y, HOLLOW.r * 1.15);
       layLap(world, i);
@@ -236,6 +239,7 @@ export class Game {
     updatePaint(world, TICK);
     updateGifts(world, TICK);
     updateSprings(world);
+    updateRoad(world, creature, TICK);
   }
 
   takeEvents(): GameEvent[] {

@@ -10,9 +10,11 @@ import {
   BOSS,
   FIGHT,
   MOVE,
+  ROAD,
   addToChain,
   chance,
   fire,
+  guardsOf,
   hurtTop,
   ramDamage,
   rebound,
@@ -30,6 +32,9 @@ export type LumpMood =
 
 /** What the ground has to show, and what the camera and the sounds know: one of the first land's acts. */
 const LIKE = { fan: 'fan', pinwheel: 'fan', motes: 'motes', slam: 'blast' } as const;
+
+/** The colour of each coil, from the inside out. */
+const TINTS = [0, 1, 3] as const;
 
 export class Lump implements Creature {
   mood: LumpMood = 'asleep';
@@ -105,6 +110,7 @@ export class Lump implements Creature {
       this.become('turning');
       this.since = -0.6;
       tell(world, 'boss-wake', 0, 0);
+      this.guard();
     } else if (this.mood === 'turning') {
       if (since < LUMP.rest[phase]!) return;
       if (Math.hypot(top.x, top.y) > 900 || top.down >= 0) return;
@@ -212,9 +218,18 @@ export class Lump implements Creature {
 
   /** Everything flies off a wheel that whirls: the clay, and its wits. */
   private watchWheel(): void {
+    if (lumpsWheel(this.works).flung < 1 || this.mood === 'reeling' || this.mood === 'dizzy') return;
+    this.daze();
+  }
+
+  startled(): void {
+    this.hitHeart(ROAD.hits, false);
+    if (this.mood === 'reeling' || this.mood === 'freed') return;
+    this.daze();
+  }
+
+  private daze(): void {
     const { world, works } = this;
-    const wheel = lumpsWheel(works);
-    if (wheel.flung < 1 || this.mood === 'reeling' || this.mood === 'dizzy') return;
     for (const coil of works.coils) {
       for (let i = 0; i < CLAY.slots; i++) {
         // Never even: here it holds, there a whole piece goes.
@@ -364,14 +379,27 @@ export class Lump implements Creature {
   /** One more than last time, from the inside out. */
   private rollCoils(): void {
     const { world, works } = this;
-    for (let place = 0; place <= world.boss.wounds; place++)
-      works.coils.push(rollOut(place, [0, 1, 3][place]!));
+    for (let place = 0; place <= world.boss.wounds; place++) works.coils.push(rollOut(place, TINTS[place]!));
+    this.guard();
     tell(world, 'ring-grow', 0, 0, { size: works.coils.at(-1)!.r });
     // It never closes on you: whatever would grow where you stand is left out.
     const angle = Math.atan2(world.top.y, world.top.x);
     for (const coil of works.coils)
       if (Math.abs(Math.hypot(world.top.x, world.top.y) - coil.r) < 70)
         cut(coil, angle, lumpsWheel(works).turn, 1, 5);
+  }
+
+  /** One coil more for each hollow that still feeds it, as far as its wheel is wide. */
+  private guard(): void {
+    const { world, works } = this;
+    const guards = guardsOf(world);
+    if (!guards) return;
+    const many = Math.min(CLAY.radii.length, works.coils.length + guards);
+    while (works.coils.length < many) {
+      const place = works.coils.length;
+      works.coils.push(rollOut(place, TINTS[place]!));
+    }
+    tell(world, 'guard', 0, 0, { n: guards, size: works.coils.at(-1)!.r });
   }
 
   /** Whether its heart shows from where you are. */

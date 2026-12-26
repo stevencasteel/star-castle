@@ -91,7 +91,11 @@ export class Bot {
   private detourFor = 0;
   private into = 0;
 
-  constructor(skill = 1, seed = 1) {
+  /** Hollows it runs past. */
+  private readonly skips: readonly number[];
+
+  constructor(skill = 1, seed = 1, skips: readonly number[] = []) {
+    this.skips = skips;
     this.skill = skill;
     this.seed = seed * 7919 + 13;
   }
@@ -242,7 +246,7 @@ export class Bot {
     for (const [i, hollow] of HOLLOWS.entries()) {
       const at = world.clearedAt[i]!;
       const isPast = top.y < hollow.y - 900;
-      if (isPast && at < 0) continue;
+      if ((isPast || this.skips.includes(i)) && at < 0) continue;
       if (at >= 0) {
         if (top.y > hollow.y - 350 && Math.hypot(top.x - hollow.x, top.y - hollow.y) < 1000)
           return this.go(world, intent, hollow, 'road');

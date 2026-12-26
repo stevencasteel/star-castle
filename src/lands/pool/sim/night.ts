@@ -3,11 +3,12 @@
 //   The Round Dance  jellies drift round the eye in the middle. Break their round
 //   Four Moons       two pairs across each other, and thieves in all the corners
 import type { Born, Country } from '../../../engine/sim/index.ts';
-import { doll, dollLife, FOES } from '../../../engine/sim/index.ts';
+import { doll, dollLife, FOES, tell } from '../../../engine/sim/index.ts';
 import { Gulp } from './gulp.ts';
 import { CROSS, DANCE, EYES, POOL_LAND } from './land.ts';
 import { poolOf } from './state.ts';
 import { KINDS } from './thieves.ts';
+import { WELL } from './tuning.ts';
 import { updateWells } from './wells.ts';
 
 const LIFE = FOES.rivalLife + 9;
@@ -78,7 +79,6 @@ const SECOND: readonly (readonly Born[])[] = [
     { id: -557, kind: 'rival', ...at(CROSS, 2.36, 470), life: LIFE },
     { id: -558, kind: 'rival', ...at(CROSS, -0.78, 470), life: LIFE },
     { id: -559, kind: 'jelly', x: CROSS.x + 185, y: CROSS.y - 330 },
-    { id: -560, kind: 'doll', ...at(CROSS, 1.57, 330), life: dollLife(2) },
   ],
 ];
 
@@ -87,6 +87,24 @@ export const MOONPOOL: Country = {
   first: FIRST,
   second: SECOND,
   kinds: { ...KINDS, doll },
+  peak: {
+    name: 'Auntie Brine',
+    born: [
+      { id: -561, kind: 'doll', ...at(CROSS, 1.57, 330), life: dollLife(3) },
+      { id: -562, kind: 'clam', ...at(CROSS, -0.78, 420) },
+    ],
+  },
+  /** Into a whirlpool: one bubble, and the shell comes up without her. */
+  trips(world, foe) {
+    const { wells } = poolOf(world);
+    const well = wells.find(({ x, y }) => Math.hypot(x - foe.x, y - foe.y) < WELL.eye + foe.r + 22);
+    if (!well) return undefined;
+    const to = wells[well.twin]!;
+    well.gulped = to.gulped = 1;
+    tell(world, 'sink', well.x, well.y, { size: 1, tint: well.tint, n: 1 });
+    tell(world, 'gush', to.x, to.y, { size: 1, tint: to.tint, angle: 0, n: 1 });
+    return Math.atan2(foe.y - well.y, foe.x - well.x);
+  },
   creature: (world) => new Gulp(world),
   update(world, intent, dt) {
     updateWells(world, poolOf(world), intent, dt);

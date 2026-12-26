@@ -5,7 +5,7 @@ import { doll, dollLife } from '../../../engine/sim/index.ts';
 import { BARE_POSTS, LOOM_LAND, THREADS } from './land.ts';
 import { hintOf, learn } from './hints.ts';
 import { LOOM_KINDS } from './thieves.ts';
-import { silkOf, spin, updateThreads } from './threads.ts';
+import { hum, silkOf, spin, updateThreads } from './threads.ts';
 import { Weaver } from './weaver.ts';
 
 const FIRST: readonly Born[] = [
@@ -75,7 +75,6 @@ const SECOND: readonly (readonly Born[])[] = [
     { id: -361, kind: 'pompon', x: 130, y: 3075 },
     { id: -362, kind: 'bearer', x: 130, y: 3260 },
     { id: -363, kind: 'rival', x: -260, y: 3560 },
-    { id: -366, kind: 'doll', x: 130, y: 3560, life: dollLife(1) },
     { id: -364, kind: 'pod', x: 330, y: 3880 },
     { id: -365, kind: 'pompon', x: 530, y: 3625 },
   ],
@@ -98,6 +97,29 @@ export const LOOM: Country = {
   first: FIRST,
   second: SECOND,
   kinds: { ...LOOM_KINDS, doll },
+  peak: {
+    name: 'Madam Bobbin',
+    born: [
+      { id: -366, kind: 'doll', x: 130, y: 3560, life: dollLife(3) },
+      { id: -367, kind: 'bobbin', x: -200, y: 3300 },
+    ],
+  },
+  /** Onto a thread: it sings, and off she goes. */
+  trips(world, foe) {
+    for (const thread of silkOf(world).threads) {
+      const { a, b, isWhole, isTail } = thread;
+      if (!isWhole || isTail) continue;
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const long = dx * dx + dy * dy || 1;
+      const along = ((foe.x - a.x) * dx + (foe.y - a.y) * dy) / long;
+      if (along < 0 || along > 1) continue;
+      const [ox, oy] = [foe.x - a.x - dx * along, foe.y - a.y - dy * along];
+      if (Math.hypot(ox, oy) > foe.r + 14) continue;
+      hum(world, thread, foe.x, foe.y, 1);
+      return ox || oy ? Math.atan2(oy, ox) : Math.atan2(dx, -dy);
+    }
+    return undefined;
+  },
   update(world, intent, dt) {
     updateThreads(world, intent, dt);
     // The Carousel has our threads without our Weaver: nothing to learn there.

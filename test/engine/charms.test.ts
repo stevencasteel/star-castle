@@ -272,7 +272,8 @@ test('a hollow won offers two charms you do not have; one is taken, the other si
     const game = new Game(3, WHITE, { charms: ['drum', 'needle'], luck: 40 + which });
     game.start();
     const { world } = game;
-    world.secondAt[which] = 0;
+    // All its waves have come, the third beat of the last hollow too.
+    world.secondAt[which] = world.peakAt = 0;
     const [last, ...rest] = world.foes.filter(
       ({ home }) => Math.hypot(home.x - hollow.x, home.y - hollow.y) < HOLLOW.r,
     );

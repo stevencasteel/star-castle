@@ -3,12 +3,13 @@
 //   Three Gears   the middle wheel turns the outer two, backwards. Clingers hold the train until you knock them off
 //   The Nest      two wheels inside each other: whirl the inner one, then the outer one, and mind which way they go
 import type { Born, Country } from '../../../engine/sim/index.ts';
-import { doll, dollLife, FOES } from '../../../engine/sim/index.ts';
+import { doll, dollLife, FOES, tell } from '../../../engine/sim/index.ts';
 import { FIRST as LITTLE, GEARS, NEST, TURN, WHEEL_LAND } from './land.ts';
 import { Lump } from './lump.ts';
 import { worksOf } from './state.ts';
 import { KINDS } from './thieves.ts';
-import { updateWheels } from './wheels.ts';
+import { WHEEL } from './tuning.ts';
+import { isOn, updateWheels } from './wheels.ts';
 
 const RIVAL = FOES.rivalLife + 8;
 const at = ({ x, y }: { x: number; y: number }, angle: number, r: number): { x: number; y: number } => ({
@@ -89,7 +90,6 @@ const SECOND: readonly (readonly Born[])[] = [
     { id: -456, kind: 'spout', ...at(NEST, -1, 400) },
     { id: -457, kind: 'rival', ...at(NEST, 2.8, 400), does: 'hold', life: RIVAL },
     { id: -458, kind: 'rival', ...at(NEST, 5, 400), does: 'hold', life: RIVAL },
-    { id: -459, kind: 'doll', ...at(NEST, 1.57, 420), life: dollLife(2) },
   ],
 ];
 
@@ -98,6 +98,21 @@ export const WHEELHOUSE: Country = {
   first: FIRST,
   second: SECOND,
   kinds: { ...KINDS, doll },
+  peak: {
+    name: 'Mother Crock',
+    born: [
+      { id: -459, kind: 'doll', ...at(NEST, 1.57, 420), life: dollLife(3) },
+      { id: -449, kind: 'clinger', ...at(NEST, 4, 400) },
+    ],
+  },
+  /** Onto a wheel that is going round: her feet go one way and she goes the other. */
+  trips(world, foe) {
+    const wheel = worksOf(world).wheels.find((it) => isOn(it, foe.x, foe.y));
+    if (!wheel || wheel.share < WHEEL.trips) return undefined;
+    wheel.flung = 1;
+    tell(world, 'whirl', wheel.x, wheel.y, { size: wheel.r, n: 1, angle: Math.sign(wheel.speed) });
+    return Math.atan2(foe.y - wheel.y, foe.x - wheel.x);
+  },
   creature: (world) => new Lump(world),
   update(world, _intent, dt) {
     updateWheels(world, worksOf(world), dt);

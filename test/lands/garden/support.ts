@@ -11,6 +11,8 @@ export interface BudGame extends Game {
 export function budGame(seed = 11): BudGame {
   const game = new Game(seed, GARDEN);
   const { world } = game;
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  world.way = 'creature';
   world.foes.length = world.stalks.length = world.drops.length = 0;
   const bud = game.creature as Bud;
   const start = (): void => {

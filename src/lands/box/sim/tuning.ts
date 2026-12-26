@@ -63,6 +63,8 @@ export const HUM = {
   fills: 0.74,
   /** What a blade takes, and what each thing takes from it. */
   holds: 3,
+  /** And this much more for each hollow that is still theirs. */
+  plated: 1.5,
   bolt: 0.34,
   thrown: 1.6,
   dash: 1.5,

@@ -11,6 +11,8 @@ export const WHEEL = {
   /** The rim is this fast: everything on it loses its hold and flies. Then this much of the turning is left. */
   whirls: 610,
   left: 0.3,
+  /** Turning at this share of that, it has whoever leaps onto it. */
+  trips: 0.3,
   /** What it does to whoever flew: how hard outward, how hard onward, and how much it hurts. */
   out: 520,
   on: 0.55,

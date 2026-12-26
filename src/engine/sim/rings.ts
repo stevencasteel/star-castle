@@ -5,6 +5,7 @@ import type { Arc, Boss, Ring, World } from '../model/index.ts';
 import { splash } from './paint.ts';
 import { addToChain, tell } from './shared.ts';
 import { goesThrough } from './hooks.ts';
+import { guardsOf } from './road.ts';
 import { hurtTop } from './hurt.ts';
 import { drill, ramDamage, rebound } from './top.ts';
 import { BOSS, MOVE } from './tuning.ts';
@@ -21,10 +22,11 @@ function makeRing(id: number, tint: number): Ring {
   return { id, r: BOSS.r + BOSS.arcHalf, turn: 0, speed: 0, tint, arcs };
 }
 
-/** None to begin with. The more it is hurt, the more it hides. */
-export function ringsWanted({ wounds, life, mood }: Boss): number {
+/** None to begin with. The more it is hurt, the more it hides. Hollows that still feed it add one each. */
+export function ringsWanted({ wounds, life, mood }: Boss, guards = 0): number {
   if (mood === 'asleep' || mood === 'drinking' || mood === 'reeling' || mood === 'freed') return 0;
-  return wounds ? wounds + 1 : life <= BOSS.lifePerWound[0]! - BOSS.firstRing ? 1 : 0;
+  const own = wounds ? wounds + 1 : life <= BOSS.lifePerWound[0]! - BOSS.firstRing ? 1 : 0;
+  return Math.min(BOSS.ringRadii.length, own + guards);
 }
 
 export function updateRings(world: World, dt: number): void {
@@ -60,7 +62,7 @@ export function updateRings(world: World, dt: number): void {
 /** A new ring is born round its heart and pushes the others outward, after a warning. It shoves you out of its way. */
 function growRing(world: World, dt: number): void {
   const { boss, top } = world;
-  if (boss.rings.length < ringsWanted(boss) && boss.growIn < 0) {
+  if (boss.rings.length < ringsWanted(boss, guardsOf(world)) && boss.growIn < 0) {
     boss.growIn = BOSS.ringWarn;
     tell(world, 'ring-warn', boss.x, boss.y, { size: BOSS.ringRadii[boss.rings.length]! });
   }

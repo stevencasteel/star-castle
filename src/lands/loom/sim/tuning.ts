@@ -130,7 +130,11 @@ export const WEAVER = {
   half: 27,
   /** What each round is knitted from, from the inside out, for each wound; and its other threads. Nothing red, which is what
    * the floor there turns into, and never its web in the colour of its loose end. */
-  wools: [[1], [4, 2], [3, 4, 1]] as readonly (readonly number[])[],
+  wools: [
+    [1, 4, 2],
+    [4, 2, 1],
+    [3, 4, 1],
+  ] as readonly (readonly number[])[],
   webs: [3, 3, 2] as readonly number[],
   /** The coat goes round in this many stitches, for counting only: it comes off smoothly. */
   stitches: 14,

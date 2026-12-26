@@ -24,6 +24,8 @@ export const BUD = {
   half: 24,
   /** The rhythm, for each wound: shut, then swelling as a warning, then open, then trembling before it folds. */
   shut: [2.3, 2, 1.7] as readonly number[],
+  /** Shut this much longer for every hollow that still feeds it. */
+  guarded: 0.45,
   swell: 0.95,
   /** For the last part of the swelling it no longer turns: what the ground shows is what will be hit. */
   still: 0.5,

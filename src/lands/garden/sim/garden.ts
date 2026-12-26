@@ -4,12 +4,13 @@
 //   Pinwheel Lawn   both at once: a wind like a long S, and a flower in the eye of each half
 // On the road between them you meet each new thief once, alone, where its answer lies next to it.
 import type { Born, Country } from '../../../engine/sim/index.ts';
-import { doll, dollLife, FOES } from '../../../engine/sim/index.ts';
+import { doll, dollLife, FOES, tell } from '../../../engine/sim/index.ts';
 import { Bud } from './bud.ts';
 import { updateCups } from './cups.ts';
 import { BELLS, GARDEN_LAND, LAWN, ROUND } from './land.ts';
 import { toysOf } from './state.ts';
 import { KINDS } from './thieves.ts';
+import { CUP } from './tuning.ts';
 import { updateWinds } from './winds.ts';
 
 const POD = FOES.podLife + 5;
@@ -98,7 +99,6 @@ const SECOND: readonly (readonly Born[])[] = [
     { id: -255, kind: 'kite', ...at(LAWN, 2, 420) },
     { id: -256, kind: 'sneezer', ...at(LAWN, -0.7, 520) },
     { id: -257, kind: 'gardener', ...at(LAWN, 1.6, 560) },
-    { id: -265, kind: 'doll', ...at(LAWN, 3.4, 420), life: dollLife(1) },
     { id: -258, kind: 'rival', ...at(LAWN, -1.8, 405), does: 'skate', life: RIVAL },
     { id: -259, kind: 'pod', ...at(LAWN, 0.15, 640), life: POD },
   ],
@@ -109,6 +109,23 @@ export const GARDEN: Country = {
   first: FIRST,
   second: SECOND,
   kinds: { ...KINDS, doll },
+  peak: {
+    name: 'Old Petunia',
+    born: [
+      { id: -265, kind: 'doll', ...at(LAWN, 3.4, 420), life: dollLife(3) },
+      { id: -266, kind: 'sneezer', ...at(LAWN, 0.4, 560) },
+    ],
+  },
+  /** Into a flower: up she goes. */
+  trips(world, foe) {
+    const cup = toysOf(world).cups.find(
+      ({ x, y, isOpen }) => isOpen && Math.hypot(x - foe.x, y - foe.y) < CUP.takes + foe.r + 20,
+    );
+    if (!cup) return undefined;
+    cup.flung = 1;
+    tell(world, 'toss', cup.x, cup.y, { size: 1 });
+    return Math.atan2(foe.y - cup.y, foe.x - cup.x);
+  },
   creature: (world) => new Bud(world),
   update(world, intent, dt) {
     const toys = toysOf(world);

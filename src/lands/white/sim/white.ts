@@ -106,6 +106,17 @@ export const WHITE: Country = {
   habits: HABITS,
   pull: inhale,
   update: (world, _intent, dt) => ambush(world, dt),
+  // Four in a row round the lake: get up speed in its groove, and one good ram has them all.
+  peak: {
+    born: [0, 1, 2, 3].map((i) => ({
+      id: -163 - i,
+      kind: 'rival' as const,
+      x: -370 + Math.cos(i * 0.42) * FOES.skateR,
+      y: 3540 + Math.sin(i * 0.42) * FOES.skateR,
+      does: 'skate' as const,
+      life: RIVAL,
+    })),
+  },
   creature: () => ({
     update(world, _intent, dt) {
       updateRings(world, dt);

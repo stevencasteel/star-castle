@@ -14,6 +14,8 @@ function whirling(seconds: number): {
   const game = new Game(7, WHITE);
   game.start();
   const { world } = game;
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  world.way = 'creature';
   world.foes.length = world.stalks.length = world.drops.length = 0;
   Object.assign(world.top, { x: 500, y: 0, vx: 0, vy: 640 });
   Object.assign(world.boss, { mood: 'awake', rest: 999 });

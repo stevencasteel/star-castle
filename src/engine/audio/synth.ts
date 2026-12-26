@@ -731,6 +731,7 @@ export function voiceForEvent(event: GameEvent): VoiceKind | undefined {
     case 'boss-lock':
       return 'lock';
     case 'spring':
+    case 'help':
       return 'springUp';
     case 'hollow':
       return 'hollowWon';
@@ -764,7 +765,10 @@ export function voiceForEvent(event: GameEvent): VoiceKind | undefined {
     case 'unravel':
       return 'unpick';
     case 'charm-rise':
+    case 'help-rise':
       return 'popUp';
+    case 'morsel-free':
+      return 'payout';
     case 'charm':
       return 'payout';
     case 'seventh':

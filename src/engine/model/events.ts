@@ -122,7 +122,17 @@ export type EventType =
   | 'round' // a new round begins on this floor. n: which, size: how wide the floor is
   | 'clean' // a round without a scratch
   | 'spared' // once all the way round: a fall is given back. n: how many you have again
-  | 'over'; // the last fall. n: the round it was
+  | 'over' // the last fall. n: the round it was
+  // The road
+  | 'feed' // you have run past a hollow that is still theirs, and its colour leaps ahead of you. n: which
+  | 'guard' // the creature puts on a guard that those hollows sent it. n: how many of them
+  | 'help-rise' // a hollow that is yours sends a spring to the rim. n: which
+  | 'morsel' // a mouthful of colour starts from the rim towards the creature. n: which hollow it is from
+  | 'swallow' // and is eaten: the creature gets some life back
+  | 'morsel-free' // you rolled into it first
+  | 'peak' // the third beat of the last hollow begins. n: which
+  | 'trip' // a doll has come down on a toy of this land, and it has her. n: how many are still inside
+  | 'help'; // it throws you onto the creature's head. n: which hollow, angle: which way
 
 export interface GameEvent {
   type: EventType;

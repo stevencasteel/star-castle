@@ -19,7 +19,9 @@ export type LandVoice =
   | 'humTurns'
   | 'boing'
   | 'knock'
-  | 'split';
+  | 'split'
+  | 'slurp'
+  | 'swallow';
 
 export const LAND_VOICES: readonly LandVoice[] = [
   'whirl',
@@ -38,6 +40,8 @@ export const LAND_VOICES: readonly LandVoice[] = [
   'boing',
   'knock',
   'split',
+  'slurp',
+  'swallow',
 ];
 
 /** The voice of an event of one of the lands, and how loud. */
@@ -74,6 +78,12 @@ export const LAND_EVENTS: Partial<Record<EventType, readonly [voice: LandVoice, 
   clean: ['whirl', 0.6],
   spared: ['gush', 0.7],
   over: ['humFalls', 0.9],
+  peak: ['drum', 0.95],
+  trip: ['boing', 0.9],
+  feed: ['slurp', 0.5],
+  guard: ['slurp', 0.95],
+  morsel: ['slurp', 0.28],
+  swallow: ['swallow', 0.7],
 };
 
 /** Seconds. */
@@ -94,6 +104,8 @@ export const LAND_LASTS: Record<LandVoice, number> = {
   boing: 0.42,
   knock: 0.36,
   split: 0.75,
+  slurp: 0.8,
+  swallow: 0.6,
 };
 
 const dies = (t: number, speed: number, attack = 0.004): number =>
@@ -157,6 +169,16 @@ export function landSound(
           run(210 * 2 ** (2.2 * Math.min(1, Math.max(0, t - 0.06) / 0.11))) * dies(t - 0.06, 9, 0.006) * 0.5;
         for (let k = 0; k < 3; k++)
           s += Math.sin(TAU * [784, 988, 1175][k]! * t) * dies(t - 0.16 - 0.06 * k, 10) * 0.13;
+        break;
+      case 'slurp':
+        // Up a straw: a wet flutter that climbs.
+        s = hush(0.5, 0.08) * (0.5 + 0.5 * Math.sin(TAU * (17 + 22 * u) * t)) * dies(t, 3.6, 0.05) * 0.8;
+        s += run(150 * 2 ** (1.5 * u)) * (0.6 + 0.4 * Math.sin(TAU * 19 * t)) * dies(t, 4, 0.04) * 0.5;
+        break;
+      case 'swallow':
+        // Down it goes, and a small sigh of content after it.
+        s = run(320 * 2 ** (-2.4 * Math.min(1, t / 0.16))) * dies(t, 11, 0.004) * 0.9;
+        s += run2(132 * 2 ** (0.35 * Math.sin(Math.PI * u))) * dies(t - 0.2, 7, 0.05) * 0.42;
         break;
       case 'carve':
         // A wire through wet clay.
