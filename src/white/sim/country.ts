@@ -56,6 +56,11 @@ export interface Country {
   first: readonly Born[];
   second: readonly (readonly Born[])[];
   kinds?: Readonly<Record<string, Kind>>;
+  /** The last hollow has a third beat: who comes up when its second wave is nearly gone. If one of them is a somebody, the
+   * sign says her name while she is about. */
+  peak?: { born: readonly Born[]; name?: string };
+  /** A doll has come down here. If that is on a toy of this land it has her: which way she goes, or nothing. */
+  trips?(world: World, foe: Foe): number | undefined;
   /** Makes it ready, right after the world is made. */
   creature(world: World): Creature;
   /** Whatever else goes on in this land, once a tick after you have moved. */

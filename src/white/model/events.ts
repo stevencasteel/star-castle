@@ -130,6 +130,8 @@ export type EventType =
   | 'morsel' // a mouthful of colour starts from the rim towards the creature. n: which hollow it is from
   | 'swallow' // and is eaten: the creature gets some life back
   | 'morsel-free' // you rolled into it first
+  | 'peak' // the third beat of the last hollow begins. n: which
+  | 'trip' // a doll has come down on a toy of this land, and it has her. n: how many are still inside
   | 'help'; // it throws you onto the creature's head. n: which hollow, angle: which way
 
 export interface GameEvent {

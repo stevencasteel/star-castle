@@ -73,9 +73,9 @@ export class Feeds implements Part {
             // Mouthfuls run down it all the time; when you run past, a big one runs ahead of you.
             begin_vertex: `
   vAlong = uv.x;
-  float lump = pow(.5 + .5 * sin(uv.x * 110. - uTime * 5.), 6.);
-  float surge = exp(-pow((uv.x - uSurge) * 34., 2.));
-  transformed += objectNormal * (lump * 5. + surge * 26.);`,
+  float lump = pow(.5 + .5 * sin(uv.x * 150. - uTime * 6.), 8.);
+  float surge = exp(-pow((uv.x - uSurge) * 40., 2.));
+  transformed += objectNormal * (lump * 4. + surge * 24.);`,
           },
         },
         fragment: {
@@ -83,13 +83,13 @@ export class Feeds implements Part {
             common: 'uniform float uDry; uniform float uTime; uniform float uSurge; varying float vAlong;',
             clipping_planes_fragment: 'if (vAlong < uDry) discard;',
             emissivemap_fragment: `
-  float light = pow(.5 + .5 * sin(vAlong * 110. - uTime * 5.), 6.);
-  light += 1.6 * exp(-pow((vAlong - uSurge) * 34., 2.));
+  float light = pow(.5 + .5 * sin(vAlong * 150. - uTime * 6.), 8.);
+  light += 1.6 * exp(-pow((vAlong - uSurge) * 40., 2.));
   totalEmissiveRadiance += diffuseColor.rgb * (.22 + .5 * light);`,
           },
         },
       });
-      const mesh = new THREE.Mesh(new THREE.TubeGeometry(wayOf(which), 150, 6.5, 6), material);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(wayOf(which), 420, 4.2, 6), material);
       mesh.frustumCulled = false;
       this.straws.push({ mesh, uDry, uSurge, isDry: uDry.value >= 1 });
       scene.add(mesh);

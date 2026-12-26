@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GameEvent, Intent } from '../../src/white/model/index.ts';
 import { GROOVES, HOLLOWS, NO_INTENT, outside } from '../../src/white/model/index.ts';
-import { dropTrails, Game, HOLLOW, TICK, paintAt } from '../../src/white/sim/index.ts';
+import { dropTrails, Game, HOLLOW, TICK, paintAt, thievesIn } from '../../src/white/sim/index.ts';
 
 function start(): { game: Game; events: GameEvent[]; run: (s: number, i?: Partial<Intent>) => void } {
   const game = new Game();
@@ -42,6 +42,11 @@ for (const [which, hollow] of HOLLOWS.entries())
     clear(all, which, 1);
     assert.ok(!events.some(({ type }) => type === 'hollow'), 'one of them still stands');
     clear(all, which);
+    // The last hollow has a third beat.
+    if (thievesIn(world, which)) {
+      run(1.3);
+      clear(all, which);
+    }
     world.top.blades[2] = false;
     const drops = world.drops.filter(({ trail }) => trail === dropTrails() + which);
     assert.equal(events.filter(({ type }) => type === 'hollow').length, 1);

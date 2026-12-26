@@ -38,7 +38,7 @@ export {
 } from './foes.ts';
 export { guardsOf, isFeeding, roadOf } from './road.ts';
 export type { Help, Morsel, Road } from './road.ts';
-export { hasTurn, hollowOf, takeTurn } from './hollows.ts';
+export { chiefIn, hasTurn, hollowOf, takeTurn } from './hollows.ts';
 export { makeFoe } from './thieves.ts';
 export { hurtTop } from './hurt.ts';
 export { DUEL, RIVALS, challenge, duelOf, settle, updateDuel } from './duel.ts';

@@ -270,6 +270,8 @@ export interface World {
   clearedAt: number[];
   /** For each of the HOLLOWS: when its second wave popped up, or -1. */
   secondAt: number[];
+  /** The same for the third beat of the last hollow. */
+  peakAt: number;
   boss: Boss;
   foes: Foe[];
   stalks: Stalk[];

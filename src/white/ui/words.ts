@@ -3,7 +3,7 @@
 import { keyName } from './options.ts';
 import { PAD } from './pad.ts';
 import { HOLLOWS, PLACE, tintAt, type Hollow, type World, type GameEvent } from '../model/index.ts';
-import { DUEL, duelOf, HERE, thievesIn } from '../sim/index.ts';
+import { DUEL, chiefIn, duelOf, HERE, thievesIn } from '../sim/index.ts';
 import { computeDanger } from './danger.ts';
 import { Ending } from './ending.ts';
 import { Tags } from './tags.ts';
@@ -165,13 +165,11 @@ export class Words {
         }
       }
       for (const event of events) {
-        if (event.type === 'foe-burst' && this.hollow) {
-          const left = thievesIn(
-            world,
-            HOLLOWS.findIndex(({ x, y }) => x === this.hollow!.x && y === this.hollow!.y),
-          );
+        if ((event.type === 'foe-burst' || event.type === 'peak') && this.hollow) {
+          const which = HOLLOWS.findIndex(({ x, y }) => x === this.hollow!.x && y === this.hollow!.y);
+          const left = thievesIn(world, which);
           if (left) {
-            this.place.textContent = `${this.hollow.name} · ${left} to go`;
+            this.place.textContent = `${chiefIn(world, which) ?? this.hollow.name} · ${left} to go`;
             this.placeUntil = world.phaseTime + 2.5;
           }
         }

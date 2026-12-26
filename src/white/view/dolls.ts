@@ -27,7 +27,7 @@ interface Half {
   size: number;
   age: number;
 }
-const HOODS = ['#ffb21e', '#ff4d7e', '#2f9cff'];
+const HOODS = ['#ffb21e', '#ff4d7e', '#2f9cff', '#7a35d8'];
 const MARKS = 8;
 const HOT = '#ff5a4a';
 

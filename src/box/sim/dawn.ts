@@ -3,7 +3,7 @@
 //   The Round     three rows on one bend round a drummer. Keep going and they never stop ringing
 //   The Crossing  long rows from corner to corner, and somebody at the end of each
 import type { Born, Country } from '../../white/sim/index.ts';
-import { doll, dollLife, FOES } from '../../white/sim/index.ts';
+import { doll, dollLife, FOES, tell } from '../../white/sim/index.ts';
 import { updateChimes } from './chimes.ts';
 import { Hum } from './hum.ts';
 import { BOX_LAND, CROSS, KEYS, ROUND } from './land.ts';
@@ -78,7 +78,6 @@ const SECOND: readonly (readonly Born[])[] = [
     { id: -657, kind: 'drummer', x: CROSS.x, y: CROSS.y },
     { id: -658, kind: 'rival', ...at(CROSS, 0.74, 640), life: LIFE },
     { id: -659, kind: 'rival', ...at(CROSS, 2.4, 640), life: LIFE },
-    { id: -660, kind: 'doll', ...at(CROSS, 4.5, 420), life: dollLife(2) },
   ],
 ];
 
@@ -87,6 +86,24 @@ export const MUSICBOX: Country = {
   first: FIRST,
   second: SECOND,
   kinds: { ...KINDS, doll },
+  peak: {
+    name: 'Dame Dingdong',
+    born: [
+      { id: -661, kind: 'doll', ...at(CROSS, 4.5, 420), life: dollLife(3) },
+      { id: -662, kind: 'spinner', ...at(CROSS, 1.2, 420) },
+    ],
+  },
+  /** Onto the chimes: they all ring at once, and there is no standing on that. */
+  trips(world, foe) {
+    for (const row of boxOf(world).rows) {
+      const bar = row.bars.find(({ x, y }) => Math.hypot(x - foe.x, y - foe.y) < foe.r + 34);
+      if (!bar || row.isLast) continue;
+      row.struck.fill(world.time);
+      tell(world, 'chord', bar.x, bar.y, { size: 220, tint: 1 });
+      return Math.atan2(foe.y - bar.y, foe.x - bar.x) || bar.angle;
+    }
+    return undefined;
+  },
   creature: (world) => {
     const hum = new Hum(world);
     hums.set(world, hum);

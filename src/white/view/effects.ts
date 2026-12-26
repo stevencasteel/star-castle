@@ -403,6 +403,7 @@ export class Effects implements Part {
     if (type === 'guard') this.burst(x, y, Math.round(14 * scale), 13, new THREE.Color('#9d2be8'));
     else if (type === 'help' || type === 'morsel-free')
       this.burst(x, y, Math.round(12 * scale), 9, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]));
+    else if (type === 'trip') this.burst(x, y, Math.round(14 * scale), 12, new THREE.Color('#ffd23e'));
     else if (type === 'help-rise')
       this.burst(x, y, Math.round(6 * scale), 7, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]));
 
@@ -488,6 +489,8 @@ export class Effects implements Part {
     } else if (type === 'help-rise' || type === 'help')
       this.wave(x, y, type === 'help' ? 210 : 130, 0.45, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]), true);
     else if (type === 'morsel-free') this.wave(x, y, 150, 0.36, new THREE.Color(MINT));
+    else if (type === 'peak') this.wave(x, y, 420, 0.7, new THREE.Color('#ff8a2a'), true);
+    else if (type === 'trip') this.wave(x, y, 260, 0.45, new THREE.Color('#ffd23e'), true);
     else if (type === 'swallow') this.wave(x, y, 170, 0.4, new THREE.Color('#9d2be8'));
     else if (type === 'charged') this.wave(x, y, 120, 0.32, new THREE.Color('#00c98a'));
     else if (type === 'ring-grow') this.wave(x, y, size + 90, 0.48, new THREE.Color('#ffae00'));

@@ -79,6 +79,7 @@ export class Game {
       flight: { from: PLACE.overlook, to: START, lasts: FLIGHT },
       clearedAt: HOLLOWS.map(() => -1),
       secondAt: HOLLOWS.map(() => -1),
+      peakAt: -1,
       boss: makeBoss(),
       foes: makeFoes(),
       stalks: makeStalks(),
@@ -116,6 +117,7 @@ export class Game {
       const hollow = HOLLOWS[i];
       if (!isYours || !hollow) return;
       world.clearedAt[i] = world.secondAt[i] = 0;
+      if (i === HOLLOWS.length - 1) world.peakAt = 0;
       world.foes = world.foes.filter((foe) => hollowOf(foe) !== i);
       splash(world, hollow.x, hollow.y, HOLLOW.r * 1.15);
       layLap(world, i);

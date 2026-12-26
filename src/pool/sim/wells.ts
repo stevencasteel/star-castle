@@ -87,6 +87,8 @@ function swim(world: World, pool: Pool, intent: Intent, dt: number): void {
 function drawThief(world: World, pool: Pool, foe: Foe, dt: number): void {
   if (foe.life <= 0 || foe.mood === 'rising' || isRooted(foe)) return;
   if (foe.mood !== 'dizzy' && foe.mood !== 'charging') return;
+  // A doll that charges is up in the air. Where she comes down is another matter: see `trips`.
+  if (foe.kind === 'doll' && foe.mood === 'charging') return;
   const well = wellNear(pool, foe.x, foe.y, WELL.reach);
   if (!well) return;
   const [dx, dy] = [well.x - foe.x, well.y - foe.y];

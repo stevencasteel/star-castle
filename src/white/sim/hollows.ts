@@ -20,7 +20,20 @@ export const hollowOf = (foe: Foe): number => HOLLOWS.findIndex((middle) => isNe
 
 /** How many thieves a hollow still has, the ones waiting under the ground included. */
 export const thievesIn = (world: World, which: number): number =>
-  standingIn(world, which).length + (world.secondAt[which]! < 0 ? waitingIn(world, which).length : 0);
+  standingIn(world, which).length +
+  (world.secondAt[which]! < 0 ? waitingIn(world, which).length : 0) +
+  peakOf(world, which).length;
+
+/** Who is still to come for the third beat. Only the last hollow has one. */
+const peakOf = (world: World, which: number): readonly Born[] =>
+  which === HOLLOWS.length - 1 && world.peakAt < 0 && !HERE.waiting ? (HERE.peak?.born ?? []) : [];
+
+/** The one with a name, while she is standing. */
+export function chiefIn(world: World, which: number): string | undefined {
+  if (which !== HOLLOWS.length - 1 || world.peakAt < 0 || !HERE.peak?.name) return undefined;
+  const { id } = HERE.peak.born[0]!;
+  return world.foes.some((foe) => foe.id === id && foe.life > 0) ? HERE.peak.name : undefined;
+}
 
 const waitingIn = (world: World, which: number): readonly Born[] =>
   HERE.waiting?.(world, which) ?? HERE.second[which]!;
@@ -79,10 +92,22 @@ export function takeTurn(world: World, foe: Foe): void {
 
 /** The first wave is nearly gone: the rest pop up out of the ground, never right under you. */
 function raiseSecond(world: World, which: number): void {
+  world.secondAt[which] = world.time;
+  raise(world, which, waitingIn(world, which));
+}
+
+/** The third beat. */
+function raisePeak(world: World, which: number): void {
+  const born = peakOf(world, which);
+  world.peakAt = world.time;
+  raise(world, which, born);
+  tell(world, 'peak', born[0]!.x, born[0]!.y, { n: which });
+}
+
+function raise(world: World, which: number, wave: readonly Born[]): void {
   const { top } = world;
   const middle = HOLLOWS[which]!;
-  world.secondAt[which] = world.time;
-  waitingIn(world, which).forEach((born, i) => {
+  wave.forEach((born, i) => {
     const isClose = Math.hypot(born.x - top.x, born.y - top.y) < 190;
     const at = isClose ? { x: 2 * middle.x - born.x, y: 2 * middle.y - born.y } : born;
     const foe = makeFoe({ ...born, x: at.x, y: at.y });
@@ -113,11 +138,9 @@ export function layLap(world: World, which: number): void {
 export function clearHollow(world: World, burst: Foe): void {
   HOLLOWS.forEach((hollow, i) => {
     if (world.clearedAt[i]! >= 0 || !isNear(burst, hollow)) return;
-    if (
-      world.secondAt[i]! < 0 &&
-      standingIn(world, i).length <= (HERE.heat?.(world)?.nearly ?? HOLLOW.nearly)
-    )
-      raiseSecond(world, i);
+    if (standingIn(world, i).length <= (HERE.heat?.(world)?.nearly ?? HOLLOW.nearly))
+      if (world.secondAt[i]! < 0) raiseSecond(world, i);
+      else if (peakOf(world, i).length) raisePeak(world, i);
     if (!thievesIn(world, i)) win(world, i);
   });
 }
