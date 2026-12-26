@@ -3,6 +3,7 @@
 import { clamp, shortestTurn } from '../../math/index.ts';
 import type { Boss, BossAct, World } from '../model/index.ts';
 import { splash, spread } from './paint.ts';
+import { guardsOf } from './road.ts';
 import { arcMiddle, hasClearLine, touchBoss } from './rings.ts';
 import { addToChain, chance, fire, tell } from './shared.ts';
 import { hurtTop } from './hurt.ts';
@@ -133,6 +134,8 @@ function drink(world: World, away: number, dt: number): void {
   boss.rest = 0.4;
   boss.shotRest = -1; // The first row after drinking is a single slow invitation.
   tell(world, 'boss-wake', boss.x, boss.y);
+  const guards = guardsOf(world);
+  if (guards) tell(world, 'guard', boss.x, boss.y, { n: guards, size: BOSS.ringRadii[guards - 1]! });
 }
 
 /** Its eye is always on you, a little ahead of you for shots, until it locks. */

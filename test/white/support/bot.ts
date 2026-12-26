@@ -196,7 +196,7 @@ export class Bot {
     return { ...NO_INTENT, ...toward(aimX, aimY), shoot: !threat, hold: threat };
   }
 
-  private fight(world: World, boss: World['boss']): Intent {
+  fight(world: World, boss: World['boss'] = world.boss): Intent {
     const { top } = world;
     const away = Math.hypot(top.x, top.y) || 1;
     const isSkilled = this.skill === 'skilled';

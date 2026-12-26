@@ -79,7 +79,11 @@ export class Wanderer {
 
   private readonly isLazy: boolean;
 
-  constructor(hands: Hands, seed: number) {
+  /** Hollows it runs past. */
+  private readonly skips: readonly number[];
+
+  constructor(hands: Hands, seed: number, skips: readonly number[] = []) {
+    this.skips = skips;
     this.isLazy = hands === 'lazy';
     this.isGood = hands === 'skilled';
     this.seed = seed * 7919 + 13;
@@ -127,7 +131,7 @@ export class Wanderer {
     const toys = toysOf(world);
     if (Math.hypot(top.x, top.y) < 830) return this.fight(world);
 
-    const which = hollows.findIndex((_, i) => world.clearedAt[i]! < 0);
+    const which = hollows.findIndex((_, i) => world.clearedAt[i]! < 0 && !this.skips.includes(i));
     const middle = which >= 0 ? hollows[which]! : { x: 0, y: 0 };
     const isIn = which >= 0 && far(middle) < HOLLOW.r;
 
@@ -169,6 +173,7 @@ export class Wanderer {
       (foe) =>
         foe.life > 0 &&
         foe.does !== 'run' &&
+        (isIn || !this.skips.length) &&
         (this.bored.get(foe.id) ?? 0) < world.time &&
         (isIn ? Math.hypot(foe.home.x - middle.x, foe.home.y - middle.y) < HOLLOW.r : far(foe) < 420) &&
         (isIn || isOpenWalk(top, foe)),

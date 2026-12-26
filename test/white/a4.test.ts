@@ -6,6 +6,8 @@ import { BOSS, Game, TICK } from '../../src/white/sim/index.ts';
 function duel(wounds = 2) {
   const game = new Game();
   game.start();
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  game.world.way = 'creature';
   const { boss, top, foes, stalks } = game.world;
   foes.length = stalks.length = 0;
   Object.assign(top, { x: 0, y: 520 });
@@ -70,6 +72,8 @@ test('only marked surviving buds launch, and a player reacting after 300ms can d
 test('the first lane sends one slow pellet into a hands-off orbit, ready to return', () => {
   const game = new Game();
   game.start();
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  game.world.way = 'creature';
   const { top, boss, foes, stalks } = game.world;
   foes.length = stalks.length = 0;
   Object.assign(top, { x: 0, y: 500, vx: -640, vy: 0 });

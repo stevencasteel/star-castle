@@ -8,6 +8,7 @@ export const STOPS: Partial<Record<GameEvent['type'], number>> = {
   'ring-gone': 0.07,
   'boss-counter': 0.12,
   'thread-snap': 0.035,
+  'morsel-free': 0.03,
   'doll-crack': 0.07,
   'ring-out': 0.1,
   'duel-hit': 0.06,
@@ -79,6 +80,15 @@ export const RUMBLE: Partial<Record<GameEvent['type'], Shake | readonly Shake[]>
   'arc-burst': [55, 0.4, 0.2],
   'foe-burst': [80, 0.45, 0.32],
   'boss-counter': [120, 0.6, 0.5],
+  feed: [110, 0.12, 0.3],
+  guard: [160, 0.35, 0.6],
+  'help-rise': [50, 0.35, 0.1],
+  help: [
+    [70, 0.2, 0.5],
+    [130, 0.6, 0.3],
+  ],
+  swallow: [80, 0.1, 0.35],
+  'morsel-free': [60, 0.5, 0.2],
   spring: [
     [70, 0.2, 0.5],
     [150, 0.6, 0.3],

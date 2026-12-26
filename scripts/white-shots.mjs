@@ -84,6 +84,10 @@ const SCENES = {
   collapse: `foesOff(); awake(2, 3); put(0, 520, 0, 0); w.world.boss.life = 1; w.world.shots.push({id: w.world.nextId++, kind: 'thrown', x: 0, y: 110, vx: 0, vy: -1250, r: 13, life: 1, age: 0}); w.step(0.24, {})`,
   freed: `foesOff(); awake(2, 3); put(0, 520, 0, 0); breakTo(1); free(); w.step(2.4, {})`,
   won: `foesOff(); put(0, 640, 0, 0); free(); w.step(9, {})`,
+  // What the hollows do to the creature: straws from those that are still theirs, springs from those that are yours.
+  straw: `put(-150, 6500, 0, -420); w.step(0.9, { y: -1 })`,
+  fed: `foesOff(); put(0, 780, 0, 0); w.step(0.3, { y: -1 }); w.step(7.4, () => { w.world.top.safe = 1; return {}; })`,
+  helped: `foesOff(); w.world.clearedAt.fill(1); put(60, 780, 0, 0); w.step(0.3, { y: -1 }); w.step(5.4, () => { w.world.top.safe = 1; return {}; })`,
   // The charms: all of them round one hollow, two that are offered, and what some of them do.
   charms: `foesOff(); w.world.clearedAt[1] = 0.01; paint(465, 5430, 950); put(465, 5560, 0, 0); all.forEach((charm, i) => w.world.gifts.push({ charm, which: i, age: 0, isReady: false, taken: -1, sunk: -1, x: 205 + (i % 5) * 130, y: 5290 + Math.floor(i / 5) * 150 })); w.step(1.2, {})`,
   offer: `offer(0, 'globe', 'cherries'); w.step(1.1, {})`,

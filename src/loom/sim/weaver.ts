@@ -14,9 +14,11 @@ import {
   FIGHT,
   MOVE,
   RAM,
+  ROAD,
   addToChain,
   chance,
   fire,
+  guardsOf,
   hurtTop,
   ramDamage,
   rebound,
@@ -184,13 +186,30 @@ export class Weaver implements Creature {
     if (boss.since < BOSS.drinkFor) return;
     this.become('awake');
     boss.rest = 1.1;
-    this.toKnit = 1;
-    this.knitIn = 0;
+    this.dressIn(1);
     this.string();
     tell(world, 'boss-wake', 0, 0);
+    const guards = guardsOf(world);
+    if (guards) tell(world, 'guard', 0, 0, { n: guards, size: WEAVER.coats[this.toKnit - 1]! });
   }
 
   // Its coat.
+
+  /** So many rounds, and one more for each hollow that still sends it wool. */
+  private dressIn(rounds: number): void {
+    this.toKnit = Math.min(WEAVER.coats.length, rounds + guardsOf(this.world));
+    this.knitIn = 0;
+  }
+
+  /** You on its head: every stitch slides down. */
+  startled(): void {
+    this.hit(ROAD.hits, 'ram');
+    const { mood } = this.world.boss;
+    if (mood === 'freed' || mood === 'reeling') return;
+    this.toKnit = 0;
+    if (!this.coats.length) return this.undress();
+    while (this.coats.length) this.loosen(this.coats.at(-1)!, 2, true);
+  }
 
   private get outer(): Coat | undefined {
     return this.coats.at(-1);
@@ -543,15 +562,13 @@ export class Weaver implements Creature {
       // You let it get dressed again.
       this.become('awake');
       boss.rest = 0.9;
-      this.toKnit = Math.max(1, boss.wounds);
-      this.knitIn = 0;
+      this.dressIn(Math.max(1, boss.wounds));
       tell(world, 'ring-warn', 0, 0, { size: WEAVER.coats[0]! });
     } else if (boss.mood === 'reeling') {
       if (boss.since < boss.reelFor) return;
       this.become('awake');
       boss.rest = 1.4;
-      this.toKnit = boss.wounds + 1;
-      this.knitIn = 0;
+      this.dressIn(boss.wounds + 1);
       this.string();
     } else if (boss.mood === 'warning') this.windUp();
     else if (boss.mood === 'blasting') {

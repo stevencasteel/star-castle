@@ -15,6 +15,8 @@ export const push = (x: number, y: number, more: Partial<Intent> = {}): Intent =
 export function begin(seed = 7): { game: Game; world: World; weaver: Weaver } {
   const game = new Game(seed, LOOM);
   game.start();
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  game.world.way = 'creature';
   return { game, world: game.world, weaver: game.creature as Weaver };
 }
 

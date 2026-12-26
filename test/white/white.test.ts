@@ -104,6 +104,8 @@ const facing = (x: number, y: number): Game => {
   const game = started();
   const { top, boss, foes, stalks } = game.world;
   foes.length = stalks.length = 0;
+  // As it is by itself: no hollow that is still theirs feeds it.
+  game.world.way = 'creature';
   Object.assign(boss, { mood: 'awake', rest: 99 });
   Object.assign(top, { x, y });
   return game;

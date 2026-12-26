@@ -3,7 +3,7 @@
 import type { Foe, Intent } from '../../src/white/model/index.ts';
 import { NO_INTENT, outside } from '../../src/white/model/index.ts';
 import type { Country } from '../../src/white/sim/index.ts';
-import { Game, HOLLOW, TICK } from '../../src/white/sim/index.ts';
+import { Game, HOLLOW, TICK, roadOf } from '../../src/white/sim/index.ts';
 
 interface Vec {
   x: number;
@@ -28,12 +28,23 @@ export interface Walk {
   /** The longest time in which it went nowhere. */
   stuck: number;
   game: Game;
+  /** Seconds at which it was wounded. */
+  wounds: number[];
+  /** Of the blows and falls, those that its creature gave. */
+  fightHurts: number;
+  fightTopples: number;
 }
 
 export interface Hands {
   isGood: boolean;
+  /** Hollows it runs past, without a look at anybody. */
+  skips?: readonly number[];
+  /** New to it: in the fight it often forgets that it could catch or dash. */
+  isClumsy?: boolean;
   /** Against its creature, once you are in its bowl. */
   fight(game: Game): Intent;
+  /** It plays the whole land its own way, with a moment to react of its own. */
+  whole?(game: Game): Intent;
   /** With the land's own toy, against this thief. */
   clever?(game: Game, target: Foe): Intent | undefined;
   /** Where to, from a place that nobody can walk out of. */
@@ -93,7 +104,11 @@ export function walkLand(country: Country, hands: Hands, seed: number, seconds: 
     counts: {},
     stuck: 0,
     game,
+    wounds: [],
+    fightHurts: 0,
+    fightTopples: 0,
   };
+  const { skips = [], isClumsy = false } = hands;
   let [reactAt, side, last]: [number, number, Intent] = [0, 1, NO_INTENT];
 
   const walk = (goal: Vec): Vec => {
@@ -112,17 +127,35 @@ export function walkLand(country: Country, hands: Hands, seed: number, seconds: 
     const y = bounds.y0 + Math.floor(at / WIDE) * CELL - world.top.y;
     return Math.hypot(x, y) < 20 ? toward(goal.x - world.top.x, goal.y - world.top.y) : toward(x, y);
   };
+  /** Whoever has eyes rolls onto the spring that has come up for them, and into what is on its way to the creature. */
+  const lured = (): Intent | undefined => {
+    const { top, boss } = world;
+    if (Math.hypot(top.x, top.y) > 880 || boss.mood === 'reeling' || top.safe > 0.6) return undefined;
+    const far = (p: Vec): number => Math.hypot(p.x - top.x, p.y - top.y);
+    const { helps, morsels } = roadOf(world);
+    const near = [
+      ...helps.filter(({ isSpent, age }) => !isSpent && age > 0.5),
+      ...(isGood ? morsels.filter((it) => far(it) < 420) : []),
+    ].sort((a, b) => far(a) - far(b))[0];
+    if (!near || (!isGood && chance() < 0.5)) return undefined;
+    return { ...NO_INTENT, ...toward(near.x - top.x, near.y - top.y), shoot: true };
+  };
   const decide = (): Intent => {
     const { top, foes, shots } = world;
     const far = (p: Vec): number => Math.hypot(p.x - top.x, p.y - top.y);
-    if (Math.hypot(top.x, top.y) < 800) return hands.fight(game);
-    const which = hollows.findIndex((_, i) => world.clearedAt[i]! < 0);
+    if (Math.hypot(top.x, top.y) < 880) {
+      const { hold, dash, ...rest } = hands.fight(game);
+      if (!isClumsy) return { ...rest, hold, dash };
+      return { ...rest, hold: hold && chance() < 0.55, dash: dash && chance() < 0.4 };
+    }
+    const which = hollows.findIndex((_, i) => world.clearedAt[i]! < 0 && !skips.includes(i));
     const middle = which >= 0 ? hollows[which]! : { x: 0, y: 0 };
     const target = foes
       .filter(
         (foe) =>
           foe.life > 0 &&
           foe.does !== 'run' &&
+          (!skips.length || far(middle) < HOLLOW.r) &&
           (far(middle) < HOLLOW.r
             ? Math.hypot(foe.home.x - middle.x, foe.home.y - middle.y) < HOLLOW.r
             : far(foe) < 300),
@@ -143,14 +176,26 @@ export function walkLand(country: Country, hands: Hands, seed: number, seconds: 
     return { ...NO_INTENT, ...(far(target) > 330 ? walk(target) : toward(dx, dy)), shoot: true };
   };
 
+  let lure: Intent | undefined;
   let [x, y, since] = [start.x, start.y, 0];
   while (world.time < seconds && result.wonAt < 0) {
     let intent: Intent = { ...last, dash: false };
     if (world.top.down >= 0 || world.thrown >= 0 || world.phase !== 'play') intent = NO_INTENT;
-    else if (world.time >= reactAt) {
+    else if (hands.whole) {
+      if (world.time >= reactAt) {
+        reactAt = world.time + (isGood ? 0.12 : 0.32);
+        lure = lured();
+      }
+      intent = lure ?? hands.whole(game);
+    } else if (world.time >= reactAt) {
       reactAt = world.time + (isGood ? 0.1 : 0.24) + chance() * (isGood ? 0.04 : 0.16);
       if (chance() < 0.05) side = -side;
-      intent = last = decide();
+      intent = last = lured() ?? decide();
+      // Anybody who is not getting on tries another way for a moment.
+      if (since > 1.5 && chance() < 0.5) {
+        const angle = Math.floor(chance() * 8) * (Math.PI / 4);
+        intent = last = { ...last, x: Math.cos(angle), y: Math.sin(angle) };
+      }
     }
     game.tick(intent);
     since += TICK;
@@ -158,8 +203,16 @@ export function walkLand(country: Country, hands: Hands, seed: number, seconds: 
     result.stuck = Math.max(result.stuck, since);
     for (const { type } of game.takeEvents()) {
       result.counts[type] = (result.counts[type] ?? 0) + 1;
-      if (type === 'hurt') result.hurts++;
-      if (type === 'topple') result.topples++;
+      const isFight = result.woke >= 0;
+      if (type === 'hurt') {
+        result.hurts++;
+        if (isFight) result.fightHurts++;
+      }
+      if (type === 'topple') {
+        result.topples++;
+        if (isFight) result.fightTopples++;
+      }
+      if (type === 'boss-wound') result.wounds.push(Math.round(world.time));
       if (type === 'hollow') result.hollows.push(Math.round(world.time));
       if (type === 'boss-wake') result.woke = Math.round(world.time);
       if (type === 'boss-freed') result.wonAt = world.time;

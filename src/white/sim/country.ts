@@ -36,6 +36,9 @@ export interface Kind {
 /** What lives at 0, 0. world.boss is its body, so that camera, sound, aim and warnings understand it. */
 export interface Creature {
   update(world: World, intent: Intent, dt: number): void;
+  /** The spring of a hollow that is yours has thrown you onto its head: it opens, there and then. Without this no springs
+   * come up at its rim. */
+  startled?(which: number): void;
 }
 
 /** How far you came where there is no end. */

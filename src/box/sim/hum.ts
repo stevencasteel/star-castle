@@ -15,9 +15,11 @@ import {
   BOSS,
   FIGHT,
   MOVE,
+  ROAD,
   addToChain,
   chance,
   fire,
+  guardsOf,
   hurtTop,
   ramDamage,
   rebound,
@@ -130,6 +132,7 @@ export class Hum implements Creature {
       this.become('humming', 'awake');
       this.since = -0.6;
       tell(world, 'boss-wake', 0, 0);
+      this.guard();
     } else if (this.mood === 'humming') {
       if (since < HUM.rest[phase]! || Math.hypot(top.x, top.y) > 930 || top.down >= 0) return;
       if (!this.next.length) {
@@ -331,10 +334,34 @@ export class Hum implements Creature {
   /** Every blade it has lost grows again, one at a time, except while you are in its way. */
   private unfold(phase: number): void {
     const gone = this.box.blades.filter(({ holds }) => holds <= 0);
-    if (gone.length < 3 - Math.min(1, phase)) return;
-    for (const blade of gone.slice(0, 2 + phase))
-      Object.assign(blade, { holds: HUM.holds, grown: 0, isOut: false });
+    const guards = guardsOf(this.world);
+    if (gone.length < Math.max(1, 3 - Math.min(1, phase) - guards)) return;
+    for (const blade of gone.slice(0, 2 + phase + guards))
+      Object.assign(blade, { holds: this.sturdy, grown: 0, isOut: false });
     tell(this.world, 'ring-grow', 0, 0, { size: HUM.to });
+  }
+
+  /** What one of its blades takes: more for every hollow that still sends it colour to plate them with. */
+  private get sturdy(): number {
+    return HUM.holds + HUM.plated * guardsOf(this.world);
+  }
+
+  private guard(): void {
+    const { world, box, sturdy } = this;
+    const guards = guardsOf(world);
+    if (!guards) return;
+    for (const blade of box.blades) if (blade.holds > 0) blade.holds = sturdy;
+    tell(world, 'guard', 0, 0, { n: guards, size: HUM.to });
+  }
+
+  /** You on its head: it is out of step. */
+  startled(): void {
+    this.hitHeart(ROAD.hits, false);
+    if (this.mood === 'reeling' || this.mood === 'falling' || this.mood === 'freed') return;
+    this.next.length = 0;
+    this.become('reeling', 'reeling');
+    this.world.boss.reelFor = HUM.reel;
+    tell(this.world, 'boss-counter', 0, 0, { act: this.world.boss.act });
   }
 
   /** Whether something coming in from this angle gets past its blades: under the high side, or where one is missing. */

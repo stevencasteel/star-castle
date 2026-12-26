@@ -12,11 +12,13 @@ import {
   BOSS,
   FIGHT,
   MOVE,
+  ROAD,
   ramDamage,
   rebound,
   addToChain,
   chance,
   fire,
+  guardsOf,
   hurtTop,
   splash,
   tell,
@@ -107,8 +109,9 @@ export class Bud implements Creature {
       this.become('shut');
       flower.since = BUD.shut[0]! - 1;
       tell(world, 'boss-wake', 0, 0);
+      this.guard();
     } else if (mood === 'shut') {
-      if (since < BUD.shut[boss.wounds]!) return;
+      if (since < BUD.shut[boss.wounds]! + BUD.guarded * guardsOf(world)) return;
       this.become('swelling');
       tell(world, 'boss-warn', 0, 0, { act: 'fan' });
     } else if (mood === 'swelling') {
@@ -144,6 +147,7 @@ export class Bud implements Creature {
         return;
       }
       for (let place = 0; place <= boss.wounds; place++) layers.push(makeLayer(place));
+      this.guard();
       this.become('shut');
       flower.since = -BUD.grow;
       tell(world, 'ring-grow', 0, 0, { size: layers.at(-1)!.r });
@@ -152,6 +156,32 @@ export class Bud implements Creature {
       world.phaseTime = 0;
       tell(world, 'won', 0, 0);
     }
+  }
+
+  /** One more layer for each hollow that feeds it, as far as there is room; and it stays shut longer. */
+  private guard(): void {
+    const { world, flower } = this;
+    const guards = guardsOf(world);
+    if (!guards) return;
+    const many = Math.min(BUD.layers.length, flower.layers.length + guards);
+    while (flower.layers.length < many) flower.layers.push(makeLayer(flower.layers.length));
+    tell(world, 'guard', 0, 0, { n: guards, size: flower.layers.at(-1)!.r });
+  }
+
+  startled(): void {
+    this.hitHeart(ROAD.hits, false);
+    this.gape();
+  }
+
+  /** It flies open with fright. */
+  private gape(): void {
+    const { flower } = this;
+    if (flower.mood === 'open' || flower.mood === 'reeling' || flower.mood === 'freed') return;
+    for (const layer of flower.layers) layer.isOpening = true;
+    flower.sigh = -1;
+    this.rest('awake');
+    this.become('open');
+    flower.hasAimed = false;
   }
 
   /** Thrown over its petals by a flower at the rim, you come down on its head. It gets such a fright that it flies open. */
@@ -181,12 +211,7 @@ export class Bud implements Creature {
     tell(world, 'ram', top.x, top.y, { n: damage, angle: Math.atan2(-ny, -nx) });
     const { wounds } = boss;
     this.hitHeart(damage, false);
-    if (boss.wounds > wounds || flower.mood === 'open' || flower.mood === 'reeling') return;
-    for (const layer of flower.layers) layer.isOpening = true;
-    flower.sigh = -1;
-    this.rest('awake');
-    this.become('open');
-    flower.hasAimed = false;
+    if (boss.wounds === wounds) this.gape();
   }
 
   /** A blade knocked off in its bowl skids farther than anywhere else: you have to go and fetch it, or come away without. */

@@ -399,6 +399,13 @@ export class Effects implements Part {
     else if (type === 'slingshot' || type === 'groove-in')
       this.burst(x, y, Math.round(4 * scale), 4.4, new THREE.Color(MINT), angle);
 
+    // The road: what feeds the creature is violet, what helps you is the colour of its hollow.
+    if (type === 'guard') this.burst(x, y, Math.round(14 * scale), 13, new THREE.Color('#9d2be8'));
+    else if (type === 'help' || type === 'morsel-free')
+      this.burst(x, y, Math.round(12 * scale), 9, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]));
+    else if (type === 'help-rise')
+      this.burst(x, y, Math.round(6 * scale), 7, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]));
+
     // Wheels and moons and water: what lands heavily throws up its ground.
     if (type === 'whirl')
       for (let i = 0; i < 6 * scale; i++) {
@@ -475,7 +482,14 @@ export class Effects implements Part {
           -0.09,
         );
       }
-    } else if (type === 'charged') this.wave(x, y, 120, 0.32, new THREE.Color('#00c98a'));
+    } else if (type === 'guard') {
+      this.wave(x, y, size + 150, 0.6, new THREE.Color('#9d2be8'), true);
+      this.wave(x, y, size + 60, 0.5, new THREE.Color('#ffae00'), false, false, -0.12);
+    } else if (type === 'help-rise' || type === 'help')
+      this.wave(x, y, type === 'help' ? 210 : 130, 0.45, new THREE.Color(TINT_COLORS[TINTS[n ?? 0]!]), true);
+    else if (type === 'morsel-free') this.wave(x, y, 150, 0.36, new THREE.Color(MINT));
+    else if (type === 'swallow') this.wave(x, y, 170, 0.4, new THREE.Color('#9d2be8'));
+    else if (type === 'charged') this.wave(x, y, 120, 0.32, new THREE.Color('#00c98a'));
     else if (type === 'ring-grow') this.wave(x, y, size + 90, 0.48, new THREE.Color('#ffae00'));
     else if (type === 'rings-turn') this.wave(x, y, 460, 0.45, new THREE.Color('#6fd400'));
     else if (type === 'hurt') this.wave(x, y, 155, 0.42, new THREE.Color('#ff3d3d'));

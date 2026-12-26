@@ -17,6 +17,7 @@ import { makeDrops, updateDrops } from './drops.ts';
 import { leaveSome, makePaint, splash, updatePaint } from './paint.ts';
 import { findNearMisses, makeScore, updateScore } from './score.ts';
 import { tell } from './shared.ts';
+import { updateRoad } from './road.ts';
 import { updateShots } from './shots.ts';
 import { makeStalks, updateStalks } from './stalks.ts';
 import { makeTop, updateTop } from './top.ts';
@@ -237,6 +238,7 @@ export class Game {
     updatePaint(world, TICK);
     updateGifts(world, TICK);
     updateSprings(world);
+    updateRoad(world, creature, TICK);
   }
 
   takeEvents(): GameEvent[] {

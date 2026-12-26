@@ -22,6 +22,8 @@ export const boxGame = (seed = 11): HumGame => {
 export function humGame(seed = 11): HumGame {
   const game = boxGame(seed);
   const { world } = game;
+  // The creature as it is by itself: no hollow that is still theirs feeds it.
+  world.way = 'creature';
   world.foes.length = world.stalks.length = world.drops.length = 0;
   Object.assign(world.top, makeTop({ x: 0, y: 700 }), { rest: 1 });
   return game;

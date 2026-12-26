@@ -264,6 +264,36 @@ export const HOLLOW = {
   flight: 1.7,
 };
 
+/** What a hollow does to the creature: feeds it while it is theirs, helps you once it is yours. */
+export const ROAD = {
+  /** You have run past a hollow when you are this much nearer to the creature than its middle is. */
+  past: 760,
+  /** The springs at the rim: how far out, and at which angle that of each hollow stands. */
+  r: 795,
+  at: [Math.PI, -Math.PI / 2, 0] as readonly number[],
+  /** Seconds after the creature woke, between two of them, and until one can be used. */
+  waits: 0.8,
+  apart: 0.35,
+  rises: 0.7,
+  /** How near its middle you must roll: whoever whirls in the outer groove goes by. */
+  pad: 38,
+  flight: 0.8,
+  /** What comes down the stream: seconds until the first after a wound, then between two from the same hollow; how many each
+   * hollow sends at most before the next wound, how fast they roll, and how much life each brings. */
+  firstMorsel: 4,
+  every: 9,
+  morsels: 3,
+  rolls: 165,
+  heals: 9,
+  /** How near you must roll to take one, how wide its colour spills, and what it adds to your spin. */
+  catches: 56,
+  frees: 190,
+  spins: 0.12,
+  /** Down on its head: what that costs it, and how long the ram of the third one stays loaded, in half seconds. */
+  hits: 9,
+  loaded: 5,
+};
+
 /** Trails of spilled colour between the hollows. */
 export const DROPS = {
   apart: 105,

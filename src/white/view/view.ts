@@ -8,6 +8,7 @@ import { Drift } from './drift.ts';
 import { Drops } from './drops.ts';
 import { Coins } from './coins.ts';
 import { Effects } from './effects.ts';
+import { Feeds } from './feeds.ts';
 import { Fountain } from './fountain.ts';
 import { Ground, PaintTexture } from './ground.ts';
 import { Hero } from './hero.ts';
@@ -86,6 +87,7 @@ export class View {
       new Drift(scene, paint, scenery.look.floats),
       new Drops(scene),
       new Springs(scene),
+      new Feeds(scene, world),
       new Gifts(scene),
       ...scenery.parts(scene, paint, world),
       new DuelView(scene),

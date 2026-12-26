@@ -7,9 +7,9 @@ import { FIGHT, MOVE, addToChain, hurtTop, tell } from '../../white/sim/index.ts
 import type { Moon, Pool } from './state.ts';
 import { MOON } from './tuning.ts';
 
-/** New moons, one round more than last time. */
-export function raise(world: World, pool: Pool): void {
-  pool.moons = MOON.counts[Math.min(2, world.boss.wounds)]!.flatMap((count, place) =>
+/** New moons, one round more than last time, and one more for each of its guards. */
+export function raise(world: World, pool: Pool, guards = 0): void {
+  pool.moons = MOON.counts[Math.min(2, world.boss.wounds + guards)]!.flatMap((count, place) =>
     Array.from({ length: count }, (_, i): Moon => ({
       id: world.nextId++,
       place,
